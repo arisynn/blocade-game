@@ -303,3 +303,117 @@ export function subscribeToRoom(
 
   return channel;
 }
+
+export interface BlocadeProfileRow {
+  id: number;
+  user_id: string;
+  telegram_id: number | null;
+  display_name: string;
+  username: string | null;
+  avatar_url: string | null;
+  xp: number;
+  wins: number;
+  losses: number;
+  matches_played: number;
+  streak: number;
+  best_streak: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlayerIdentityInput {
+  displayName: string;
+  telegramId?: number | null;
+  username?: string | null;
+  avatarUrl?: string | null;
+}
+
+export function levelFromXp(xp: number): {
+  level: number;
+  title: string;
+  currentInLevel: number;
+  neededForNext: number;
+  progressPct: number;
+} {
+  const safeXp = Math.max(0, Math.floor(xp));
+  const level = Math.floor(Math.sqrt(safeXp / 60)) + 1;
+  const floorXp = (level - 1) * (level - 1) * 60;
+  const nextXp = level * level * 60;
+  const neededForNext = Math.max(60, nextXp - floorXp);
+  const currentInLevel = safeXp - floorXp;
+  const progressPct = Math.min(100, Math.round((currentInLevel / neededForNext) * 100));
+
+  const title =
+    level >= 12
+      ? 'Legend'
+      : level >= 8
+        ? 'Grandmaster'
+        : level >= 5
+          ? 'Strategist'
+          : level >= 3
+            ? 'Tactician'
+            : level >= 2
+              ? 'Scout'
+              : 'Rookie';
+
+  return { level, title, currentInLevel, neededForNext, progressPct };
+}
+
+export async function syncPlayerProfile(
+  identity: PlayerIdentityInput,
+): Promise<BlocadeProfileRow | null> {
+  if (!supabase) return null;
+  await ensureSignedIn();
+  const { data, error } = await supabase.rpc('upsert_blocade_profile', {
+    p_display_name: identity.displayName.trim().slice(0, 32) || 'Player',
+    p_telegram_id: identity.telegramId ?? null,
+    p_username: identity.username ?? null,
+    p_avatar_url: identity.avatarUrl ?? null,
+  });
+  if (error || !data) return null;
+  return data as BlocadeProfileRow;
+}
+
+export async function recordMatchXp(params: {
+  mode: 'ai' | 'online';
+  opponent: string;
+  won: boolean;
+  identity: PlayerIdentityInput;
+}): Promise<{ xpDelta: number; profile: BlocadeProfileRow | null }> {
+  if (!supabase) return { xpDelta: 0, profile: null };
+  await ensureSignedIn();
+  const { data, error } = await supabase.rpc('record_blocade_match_result', {
+    p_mode: params.mode,
+    p_opponent: params.opponent,
+    p_won: params.won,
+    p_display_name: params.identity.displayName.trim().slice(0, 32) || 'Player',
+    p_telegram_id: params.identity.telegramId ?? null,
+    p_username: params.identity.username ?? null,
+    p_avatar_url: params.identity.avatarUrl ?? null,
+  });
+
+  if (error || !data) {
+    return { xpDelta: 0, profile: null };
+  }
+
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) return { xpDelta: 0, profile: null };
+  return {
+    xpDelta: Number(row.xp_delta ?? 0),
+    profile: (row.profile as BlocadeProfileRow) ?? null,
+  };
+}
+
+export async function fetchLeaderboard(limit = 25): Promise<BlocadeProfileRow[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('blocade_profiles')
+    .select('*')
+    .order('xp', { ascending: false })
+    .order('wins', { ascending: false })
+    .order('updated_at', { ascending: true })
+    .limit(limit);
+
+  if (error || !data) return [];
+  return data as BlocadeProfileRow[];
+}

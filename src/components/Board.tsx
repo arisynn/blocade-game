@@ -23,6 +23,9 @@ interface BoardProps {
   redName?: string;
   inputTool: InputTool;
   invalidAlert: { r: number; c: number; orientation: Orientation; message: string } | null;
+  countdown?: number | null;
+  countdownSub?: string;
+  xpReward?: number | null;
   greenDist: number;
   redDist: number;
   onAction: (action: GameAction) => void;
@@ -69,6 +72,9 @@ export function Board({
   redName = 'Coral',
   inputTool,
   invalidAlert,
+  countdown = null,
+  countdownSub,
+  xpReward = null,
   greenDist,
   redDist,
   onAction,
@@ -389,6 +395,40 @@ export function Board({
         )}
       </AnimatePresence>
 
+      {/* 3-2-1-PLAY! Direct-Match Countdown Overlay */}
+      <AnimatePresence>
+        {countdown !== null && (
+          <motion.div
+            key="countdown-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="countdown-overlay"
+            role="status"
+            aria-live="assertive"
+          >
+            <motion.div
+              key={`cd-${countdown}`}
+              initial={{ scale: 0.45, opacity: 0, rotate: -10 }}
+              animate={{ scale: [1.18, 0.96, 1], opacity: 1, rotate: 0 }}
+              exit={{ scale: 1.35, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+              className={`countdown-badge ${countdown === 0 ? 'countdown-go' : ''}`}
+            >
+              {countdown === 0 ? 'PLAY!' : countdown}
+            </motion.div>
+            <motion.div
+              initial={{ y: 10, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              className="countdown-sub"
+            >
+              {countdownSub || `${greenName} vs ${redName}`}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Pastel Motion-Graphic Victory Celebration Overlay */}
       <AnimatePresence>
         {state.winner && (
@@ -449,6 +489,16 @@ export function Board({
                 {winHeadline}
               </motion.h2>
               <div className={`win-underline win-underline-${state.winner}`} />
+              {xpReward !== null && xpReward > 0 && (
+                <motion.div
+                  initial={{ scale: 0.6, y: 8, opacity: 0 }}
+                  animate={{ scale: 1, y: 0, opacity: 1 }}
+                  transition={{ type: 'spring', stiffness: 380, damping: 20, delay: 0.2 }}
+                  className="xp-reward-pill"
+                >
+                  +{xpReward} XP Earned
+                </motion.div>
+              )}
               <p className="win-sub">
                 Finished in <strong>{state.moveCount}</strong> moves · {winnerName} reached the goal row
               </p>

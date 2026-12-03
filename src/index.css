@@ -1495,3 +1495,341 @@ body,
     animation: none;
   }
 }
+
+/* Header XP Trophy Pill */
+.xp-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1.5px solid #f0ce8d;
+  background: var(--honey-soft);
+  color: #9b6414;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-family: var(--font-display);
+  font-size: 0.74rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.xp-pill-btn:hover {
+  background: #fde9c4;
+}
+
+.xp-pill-val {
+  background: rgba(255, 253, 249, 0.85);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-size: 0.68rem;
+}
+
+/* 3-2-1-PLAY! Countdown Overlay */
+.countdown-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  border-radius: 26px;
+  background: rgba(250, 246, 240, 0.78);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+}
+
+.countdown-badge {
+  width: 108px;
+  height: 108px;
+  border-radius: 32px;
+  background: linear-gradient(135deg, #fffdf9 0%, #eceaff 100%);
+  border: 2.5px solid #b6b1f2;
+  color: #5049c2;
+  font-family: var(--font-display);
+  font-size: 3.1rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 18px 40px rgba(126, 120, 232, 0.24);
+}
+
+.countdown-go {
+  width: auto;
+  min-width: 148px;
+  padding: 0 26px;
+  font-size: 2.1rem;
+  letter-spacing: 0.06em;
+  background: linear-gradient(135deg, #64c8a3 0%, #46ad88 100%);
+  border-color: #9de1c9;
+  color: #ffffff;
+  box-shadow: 0 18px 40px rgba(70, 173, 136, 0.34);
+}
+
+.countdown-sub {
+  background: rgba(255, 253, 249, 0.94);
+  border: 1.5px solid var(--border);
+  border-radius: 999px;
+  padding: 6px 16px;
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Victory XP Reward Pill */
+.xp-reward-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 10px;
+  background: var(--honey-soft);
+  border: 1.5px solid #f0ce8d;
+  color: #9b6414;
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 4px 13px;
+  border-radius: 999px;
+}
+
+/* Telegram Sync Pill & Share Button */
+.tg-connected-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #e1effe;
+  border: 1.5px solid #b5d2f8;
+  color: #2c62ab;
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.btn-inline-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Global XP Leaderboard Modal */
+.leaderboard-my-card {
+  background: linear-gradient(135deg, var(--green-soft) 0%, #fffdf9 55%, var(--honey-soft) 100%);
+  border: 1.5px solid var(--border);
+  border-radius: 18px;
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.lb-my-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lb-player-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.lb-my-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lb-my-name strong {
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+}
+
+.lb-rank-chip {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  color: #5049c2;
+  font-family: var(--font-display);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.lb-xp-big {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #9b6414;
+  white-space: nowrap;
+}
+
+.xp-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(114, 96, 78, 0.14);
+  overflow: hidden;
+}
+
+.xp-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #64c8a3 0%, #7e78e8 100%);
+}
+
+.xp-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.leaderboard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.leaderboard-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  padding: 8px 11px;
+}
+
+.lb-row-me {
+  background: #ffffff;
+  border-color: var(--green-ring);
+  box-shadow: 0 4px 12px rgba(78, 180, 142, 0.12);
+}
+
+.lb-row-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.rank-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  background: #eae1d4;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 0.76rem;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.rank-gold {
+  background: #fde7b0;
+  color: #9b6414;
+}
+
+.rank-silver {
+  background: #e6eaf2;
+  color: #4f596b;
+}
+
+.rank-bronze {
+  background: #f8d7c6;
+  color: #9e5034;
+}
+
+.lb-row-meta {
+  min-width: 0;
+}
+
+.lb-row-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lb-row-name strong {
+  font-family: var(--font-display);
+  font-size: 0.86rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 145px;
+}
+
+.tg-mini-tag {
+  font-size: 0.6rem;
+  font-weight: 800;
+  background: #e1effe;
+  color: #2c62ab;
+  border-radius: 6px;
+  padding: 1px 5px;
+}
+
+.tiny {
+  font-size: 0.68rem;
+}
+
+.lb-row-xp {
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--green-deep);
+  background: var(--green-soft);
+  border-radius: 999px;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+
+.lb-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 22px 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.tg-avatar-img {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--green-ring);
+  flex-shrink: 0;
+}
+
+.tg-avatar-sm {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid var(--border);
+  flex-shrink: 0;
+}
+
+@media (max-width: 400px) {
+  .xp-pill-val {
+    display: none;
+  }
+}

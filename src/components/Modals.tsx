@@ -2,7 +2,11 @@ import { AnimatePresence, motion } from 'framer-motion';
 import type { ReactNode } from 'react';
 import { BUILT_IN_AGENTS, getAgentById } from '../game/agents/registry.js';
 import type { GameMode } from '../game/types.js';
-import type { BlocadeRoomRow } from '../lib/supabase.js';
+import {
+  levelFromXp,
+  type BlocadeProfileRow,
+  type BlocadeRoomRow,
+} from '../lib/supabase.js';
 import {
   BotAvatar,
   IconArena,
@@ -10,6 +14,9 @@ import {
   IconClose,
   IconGlobe,
   IconLocal2P,
+  IconShare,
+  IconTelegram,
+  IconTrophy,
   RulesDiagram,
 } from './Icons.js';
 
@@ -89,6 +96,8 @@ interface ModeLobbyModalProps {
   onSelectArenaSpeed: (ms: number) => void;
   onStartArena: () => void;
   isSupabaseConfigured: boolean;
+  isTelegram: boolean;
+  telegramUsername?: string | null;
   nickname: string;
   onNicknameChange: (name: string) => void;
   roomCodeInput: string;
@@ -121,6 +130,8 @@ export function ModeLobbyModal({
   onSelectArenaSpeed,
   onStartArena,
   isSupabaseConfigured,
+  isTelegram,
+  telegramUsername,
   nickname,
   onNicknameChange,
   roomCodeInput,
@@ -333,8 +344,16 @@ export function ModeLobbyModal({
             <p className="muted">Online service is not configured in this environment.</p>
           ) : !activeRoom ? (
             <div className="online-setup">
+              {isTelegram && (
+                <div className="tg-connected-pill">
+                  <IconTelegram size={15} />
+                  <span>
+                    Telegram Account Synced{telegramUsername ? ` · @${telegramUsername}` : ''}
+                  </span>
+                </div>
+              )}
               <label className="field-label">
-                Your Nickname
+                {isTelegram ? 'Display Name (from Telegram)' : 'Your Nickname'}
                 <input
                   className="text-input"
                   value={nickname}
@@ -351,8 +370,12 @@ export function ModeLobbyModal({
                 disabled={onlineBusy}
                 onClick={onCreateRoom}
               >
-                {onlineBusy ? 'Creating room...' : 'Create Private Room'}
+                {onlineBusy ? 'Creating room...' : 'Create Direct-Play Room'}
               </motion.button>
+
+              <p className="muted small">
+                Share the room link — friends auto-join with a 3-2-1 countdown, zero extra clicks!
+              </p>
 
               <div className="join-row">
                 <input
@@ -411,11 +434,12 @@ export function ModeLobbyModal({
             <div className="room-info">
               <div className="room-code-box">
                 <div>
-                  <span className="muted small">Active Room Code</span>
+                  <span className="muted small">Direct-Play Room Code</span>
                   <div className="room-code">{activeRoom.code}</div>
                 </div>
-                <button type="button" className="btn-secondary" onClick={onCopyInvite}>
-                  {copiedCode ? 'Copied!' : 'Copy Link'}
+                <button type="button" className="btn-primary btn-inline-icon" onClick={onCopyInvite}>
+                  {isTelegram ? <IconTelegram size={15} /> : <IconShare size={15} />}
+                  <span>{copiedCode ? 'Copied!' : isTelegram ? 'Share TG' : 'Share Link'}</span>
                 </button>
               </div>
               <p className="status-pill">
@@ -495,6 +519,131 @@ export function RulesModal({ open, onClose }: { open: boolean; onClose: () => vo
       >
         Got It, Let&apos;s Play
       </motion.button>
+    </ModalShell>
+  );
+}
+
+interface LeaderboardModalProps {
+  open: boolean;
+  onClose: () => void;
+  myProfile: BlocadeProfileRow | null;
+  entries: BlocadeProfileRow[];
+  loading: boolean;
+  onRefresh: () => void;
+}
+
+export function LeaderboardModal({
+  open,
+  onClose,
+  myProfile,
+  entries,
+  loading,
+  onRefresh,
+}: LeaderboardModalProps) {
+  const myLevel = levelFromXp(myProfile?.xp ?? 0);
+  const myRankIdx = myProfile ? entries.findIndex((e) => e.id === myProfile.id) : -1;
+
+  return (
+    <ModalShell
+      open={open}
+      title="Global XP Leaderboard"
+      subtitle="Win vs Bots or Online rivals to climb ranks"
+      onClose={onClose}
+    >
+      {myProfile && (
+        <div className="leaderboard-my-card">
+          <div className="lb-my-top">
+            <div className="lb-player-left">
+              {myProfile.avatar_url ? (
+                <img
+                  src={myProfile.avatar_url}
+                  alt={myProfile.display_name}
+                  className="tg-avatar-img"
+                />
+              ) : (
+                <BotAvatar variant="human" color="green" size={40} />
+              )}
+              <div>
+                <div className="lb-my-name">
+                  <strong>{myProfile.display_name}</strong>
+                  {myRankIdx >= 0 && <span className="lb-rank-chip">#{myRankIdx + 1}</span>}
+                </div>
+                <span className="muted small">
+                  Lv. {myLevel.level} {myLevel.title} · {myProfile.wins}W / {myProfile.losses}L
+                  {myProfile.streak >= 2 ? ` · ${myProfile.streak} Streak` : ''}
+                </span>
+              </div>
+            </div>
+            <div className="lb-xp-big">{myProfile.xp} XP</div>
+          </div>
+
+          <div className="xp-progress-track">
+            <motion.div
+              className="xp-progress-fill"
+              initial={{ width: 0 }}
+              animate={{ width: `${myLevel.progressPct}%` }}
+              transition={{ duration: 0.45 }}
+            />
+          </div>
+          <div className="xp-progress-meta">
+            <span>{myLevel.currentInLevel} / {myLevel.neededForNext} XP to Lv. {myLevel.level + 1}</span>
+            <span>Online +120 · Master +100 · Pro +75</span>
+          </div>
+        </div>
+      )}
+
+      <div className="lobby-header">
+        <span className="section-label">Top Strategists</span>
+        <button type="button" className="link-btn" onClick={onRefresh} disabled={loading}>
+          {loading ? 'Loading...' : 'Refresh'}
+        </button>
+      </div>
+
+      <div className="leaderboard-list">
+        {entries.length === 0 ? (
+          <div className="lb-empty">
+            <IconTrophy size={26} />
+            <p className="muted small">
+              {loading
+                ? 'Loading leaderboard...'
+                : 'No ranked matches yet — win a game to claim #1!'}
+            </p>
+          </div>
+        ) : (
+          entries.map((entry, idx) => {
+            const lvl = levelFromXp(entry.xp);
+            const isMe = myProfile?.id === entry.id;
+            const rankClass =
+              idx === 0 ? 'rank-gold' : idx === 1 ? 'rank-silver' : idx === 2 ? 'rank-bronze' : '';
+            return (
+              <div key={entry.id} className={`leaderboard-row ${isMe ? 'lb-row-me' : ''}`}>
+                <div className="lb-row-left">
+                  <span className={`rank-badge ${rankClass}`}>{idx + 1}</span>
+                  {entry.avatar_url ? (
+                    <img src={entry.avatar_url} alt={entry.display_name} className="tg-avatar-sm" />
+                  ) : (
+                    <BotAvatar
+                      variant={lvl.level >= 8 ? 'grandmaster' : lvl.level >= 3 ? 'tactician' : 'human'}
+                      color={idx % 2 === 0 ? 'green' : 'red'}
+                      size={30}
+                    />
+                  )}
+                  <div className="lb-row-meta">
+                    <div className="lb-row-name">
+                      <strong>{entry.display_name}</strong>
+                      {entry.telegram_id && <span className="tg-mini-tag">TG</span>}
+                    </div>
+                    <span className="muted tiny">
+                      Lv.{lvl.level} {lvl.title} · {entry.wins}W-{entry.losses}L
+                    </span>
+                  </div>
+                </div>
+                <div className="lb-row-xp">{entry.xp} XP</div>
+              </div>
+            );
+          })
+        )}
+      </div>
     </ModalShell>
   );
 }

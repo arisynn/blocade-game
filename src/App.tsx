@@ -12,12 +12,13 @@ import {
   IconPlay,
   IconReset,
   IconSmart,
+  IconTrophy,
   IconUndo,
   IconVolume,
   IconWallH,
   IconWallV,
 } from './components/Icons.js';
-import { ModeLobbyModal, RulesModal } from './components/Modals.js';
+import { LeaderboardModal, ModeLobbyModal, RulesModal } from './components/Modals.js';
 import { getAgentById } from './game/agents/registry.js';
 import {
   applyAction,
@@ -40,15 +41,26 @@ import {
 import {
   createOnlineRoom,
   ensureSignedIn,
+  fetchLeaderboard,
   fetchWaitingRooms,
   isSupabaseConfigured,
   joinOnlineRoom,
+  levelFromXp,
+  recordMatchXp,
   resetOnlineMatch,
   roomToGameState,
   submitOnlineMove,
   subscribeToRoom,
+  syncPlayerProfile,
+  type BlocadeProfileRow,
   type BlocadeRoomRow,
 } from './lib/supabase.js';
+import {
+  initTelegramMiniApp,
+  shareDirectInvite,
+  telegramHaptic,
+  type TelegramUserProfile,
+} from './lib/telegram.js';
 
 function WallPips({ count, color }: { count: number; color: Player }) {
   return (
@@ -104,9 +116,34 @@ export function App() {
   // Modals
   const [lobbyModalOpen, setLobbyModalOpen] = useState(false);
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+
+  // Telegram Mini App + XP Profile + Leaderboard
+  const [isTelegram, setIsTelegram] = useState(false);
+  const [tgUser, setTgUser] = useState<TelegramUserProfile | null>(null);
+  const [myProfile, setMyProfile] = useState<BlocadeProfileRow | null>(null);
+  const [leaderboard, setLeaderboard] = useState<BlocadeProfileRow[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [lastXpReward, setLastXpReward] = useState<number | null>(null);
+
+  // 3-2-1-PLAY! Match Countdown
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [countdownSub, setCountdownSub] = useState<string | undefined>(undefined);
+  const countdownTimersRef = useRef<number[]>([]);
+  const lastCountdownMatchRef = useRef<string | null>(null);
+  const lastRewardedMatchRef = useRef<string | null>(null);
+  const autoJoinedRef = useRef(false);
 
   // Online multiplayer state
-  const [nickname, setNickname] = useState(() => `Player-${Math.floor(100 + Math.random() * 900)}`);
+  const [nickname, setNickname] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem('blocade_nickname');
+      if (saved && saved.trim()) return saved.trim().slice(0, 24);
+    } catch {
+      // Ignore storage access restrictions
+    }
+    return `Player-${Math.floor(100 + Math.random() * 900)}`;
+  });
   const [userId, setUserId] = useState<string | null>(null);
   const [roomCodeInput, setRoomCodeInput] = useState('');
   const [activeRoom, setActiveRoom] = useState<BlocadeRoomRow | null>(null);
@@ -138,7 +175,7 @@ export function App() {
   }, [mode, activeRoom, userId]);
 
   const canInteract = useMemo(() => {
-    if (gameState.winner) return false;
+    if (gameState.winner || countdown !== null) return false;
     if (mode === 'ai') return gameState.turn === 'green';
     if (mode === 'arena') return false;
     if (mode === 'local') return true;
@@ -151,7 +188,7 @@ export function App() {
       );
     }
     return false;
-  }, [gameState.winner, gameState.turn, mode, activeRoom, myOnlineColor]);
+  }, [gameState.winner, gameState.turn, countdown, mode, activeRoom, myOnlineColor]);
 
   const validMoves = useMemo(
     () => (canInteract ? getValidPawnMoves(gameState, gameState.turn) : []),
@@ -173,21 +210,199 @@ export function App() {
 
   const showInvalidWall = useCallback((wall: Omit<Wall, 'owner'>, message: string) => {
     sfx.playInvalid();
+    telegramHaptic('error');
     setInvalidAlert({ ...wall, message });
     if (invalidTimerRef.current) window.clearTimeout(invalidTimerRef.current);
     invalidTimerRef.current = window.setTimeout(() => setInvalidAlert(null), 1600);
   }, []);
 
-  // Auto-detect ?room=CODE in URL
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('room');
-    if (code && isSupabaseConfigured) {
-      setMode('online');
-      setRoomCodeInput(code.toUpperCase());
-      setLobbyModalOpen(true);
+  const clearCountdownTimers = useCallback(() => {
+    for (const t of countdownTimersRef.current) {
+      window.clearTimeout(t);
+    }
+    countdownTimersRef.current = [];
+  }, []);
+
+  const startMatchCountdown = useCallback(
+    (subtitle?: string) => {
+      clearCountdownTimers();
+      setCountdownSub(subtitle);
+      setCountdown(3);
+      sfx.playCountdown(false);
+      telegramHaptic('light');
+
+      const t1 = window.setTimeout(() => {
+        setCountdown(2);
+        sfx.playCountdown(false);
+        telegramHaptic('light');
+      }, 750);
+      const t2 = window.setTimeout(() => {
+        setCountdown(1);
+        sfx.playCountdown(false);
+        telegramHaptic('medium');
+      }, 1500);
+      const t3 = window.setTimeout(() => {
+        setCountdown(0);
+        sfx.playCountdown(true);
+        telegramHaptic('success');
+      }, 2250);
+      const t4 = window.setTimeout(() => {
+        setCountdown(null);
+      }, 2850);
+
+      countdownTimersRef.current = [t1, t2, t3, t4];
+    },
+    [clearCountdownTimers],
+  );
+
+  const loadLeaderboard = useCallback(async () => {
+    if (!isSupabaseConfigured) return;
+    setLeaderboardLoading(true);
+    try {
+      const rows = await fetchLeaderboard(25);
+      setLeaderboard(rows);
+    } finally {
+      setLeaderboardLoading(false);
     }
   }, []);
+
+  // Boot Telegram Mini App, sync account XP profile, and AUTO-JOIN direct-play invite links!
+  useEffect(() => {
+    const boot = initTelegramMiniApp();
+    setIsTelegram(boot.isTelegram);
+    if (boot.user) {
+      setTgUser(boot.user);
+      setNickname(boot.user.displayName);
+    }
+
+    const resolvedName = boot.user?.displayName || nickname;
+    const identity = {
+      displayName: resolvedName,
+      telegramId: boot.user?.telegramId ?? null,
+      username: boot.user?.username ?? null,
+      avatarUrl: boot.user?.avatarUrl ?? null,
+    };
+
+    if (isSupabaseConfigured) {
+      void ensureSignedIn()
+        .then((uid) => {
+          setUserId(uid);
+          return syncPlayerProfile(identity);
+        })
+        .then((prof) => {
+          if (prof) setMyProfile(prof);
+        })
+        .catch(() => {});
+    }
+
+    // Direct-play link (?room=CODE or Telegram ?startapp=room_CODE): auto-join immediately without clicking Join!
+    if (boot.startRoomCode && isSupabaseConfigured && !autoJoinedRef.current) {
+      autoJoinedRef.current = true;
+      const code = boot.startRoomCode;
+      setMode('online');
+      setRoomCodeInput(code);
+      setLobbyModalOpen(false);
+      setOnlineBusy(true);
+      setOnlineError(null);
+
+      void ensureSignedIn()
+        .then(async (uid) => {
+          setUserId(uid);
+          const room = await joinOnlineRoom(code, resolvedName);
+          lastSoundMoveRef.current = room.move_count;
+          setActiveRoom(room);
+          if (room.status === 'playing' && room.move_count === 0) {
+            const matchKey = `online-${room.id}-${room.updated_at}`;
+            lastCountdownMatchRef.current = matchKey;
+            startMatchCountdown(`${room.host_name} vs ${room.guest_name || resolvedName}`);
+          }
+        })
+        .catch((err: Error) => {
+          setOnlineError(err.message || 'Gagal otomatis masuk room.');
+          setLobbyModalOpen(true);
+        })
+        .finally(() => {
+          setOnlineBusy(false);
+        });
+    }
+
+    return () => {
+      clearCountdownTimers();
+    };
+    // Run once on initial boot
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Trigger synchronized 3-2-1-PLAY countdown on Host & Rematch when an online room transitions to playing at move 0
+  useEffect(() => {
+    if (mode !== 'online' || !activeRoom) return;
+    if (activeRoom.status === 'playing' && activeRoom.move_count === 0 && activeRoom.guest_id) {
+      const key = `online-${activeRoom.id}-${activeRoom.guest_id}-${activeRoom.move_count}`;
+      if (lastCountdownMatchRef.current !== key) {
+        lastCountdownMatchRef.current = key;
+        setLobbyModalOpen(false);
+        startMatchCountdown(`${activeRoom.host_name} vs ${activeRoom.guest_name || 'Coral'}`);
+      }
+    }
+  }, [mode, activeRoom?.id, activeRoom?.status, activeRoom?.move_count, activeRoom?.guest_id, activeRoom?.host_name, activeRoom?.guest_name, startMatchCountdown]);
+
+  // Persist browser nickname changes
+  useEffect(() => {
+    if (!isTelegram && nickname.trim()) {
+      try {
+        window.localStorage.setItem('blocade_nickname', nickname.trim().slice(0, 24));
+      } catch {
+        // Ignore
+      }
+    }
+  }, [isTelegram, nickname]);
+
+  // Award XP once per finished ranked match (Vs Bot or Online)
+  useEffect(() => {
+    if (!gameState.winner) {
+      setLastXpReward(null);
+      return;
+    }
+    if (!isSupabaseConfigured) return;
+    if (mode !== 'ai' && mode !== 'online') return;
+    if (mode === 'online' && !myOnlineColor) return;
+
+    const matchKey =
+      mode === 'online' && activeRoom
+        ? `online-${activeRoom.id}-${activeRoom.move_count}-${gameState.winner}`
+        : `ai-${selectedAgent.id}-${gameState.moveCount}-${gameState.winner}-${history.length}`;
+
+    if (lastRewardedMatchRef.current === matchKey) return;
+    lastRewardedMatchRef.current = matchKey;
+
+    const didWin =
+      mode === 'ai' ? gameState.winner === 'green' : gameState.winner === myOnlineColor;
+
+    void recordMatchXp({
+      mode,
+      opponent: mode === 'ai' ? selectedAgent.id : 'online',
+      won: didWin,
+      identity: {
+        displayName: tgUser?.displayName || nickname,
+        telegramId: tgUser?.telegramId ?? null,
+        username: tgUser?.username ?? null,
+        avatarUrl: tgUser?.avatarUrl ?? null,
+      },
+    }).then(({ xpDelta, profile }) => {
+      if (xpDelta > 0) setLastXpReward(xpDelta);
+      if (profile) setMyProfile(profile);
+    });
+  }, [
+    gameState.winner,
+    gameState.moveCount,
+    mode,
+    myOnlineColor,
+    activeRoom,
+    selectedAgent.id,
+    history.length,
+    tgUser,
+    nickname,
+  ]);
 
   // Initialize anonymous Supabase Auth + waiting room list when entering online mode
   useEffect(() => {
@@ -285,9 +500,16 @@ export function App() {
     const next = applyAction(gameState, action);
     if (!next) return;
 
-    if (next.winner) sfx.playWin();
-    else if (action.type === 'wall') sfx.playWall();
-    else sfx.playMove();
+    if (next.winner) {
+      sfx.playWin();
+      telegramHaptic('success');
+    } else if (action.type === 'wall') {
+      sfx.playWall();
+      telegramHaptic('medium');
+    } else {
+      sfx.playMove();
+      telegramHaptic('light');
+    }
 
     if (mode === 'online') {
       if (!activeRoom || !myOnlineColor) return;
@@ -415,8 +637,8 @@ export function App() {
 
   function handleCopyInvite() {
     if (!activeRoom) return;
-    const shareUrl = `${window.location.origin}${window.location.pathname}?room=${activeRoom.code}`;
-    void navigator.clipboard.writeText(shareUrl);
+    shareDirectInvite(activeRoom.code, tgUser?.displayName || nickname);
+    telegramHaptic('select');
     setCopiedCode(true);
     window.setTimeout(() => setCopiedCode(false), 1800);
   }
@@ -476,6 +698,8 @@ export function App() {
   const greenAvatarVariant =
     mode === 'arena' ? resolveAvatarVariant(arenaGreenAgent.id) : 'human';
 
+  const myLevelInfo = useMemo(() => levelFromXp(myProfile?.xp ?? 0), [myProfile?.xp]);
+
   const dockTools: { id: InputTool; label: string; title: string; icon: ReactNode }[] = [
     { id: 'auto', label: 'Smart', title: 'Tap tiles to move or grooves to place walls', icon: <IconSmart /> },
     { id: 'move', label: 'Move', title: 'Move pawn only', icon: <IconMovePawn /> },
@@ -516,6 +740,23 @@ export function App() {
         </div>
 
         <div className="header-right">
+          {isSupabaseConfigured && (
+            <motion.button
+              whileHover={{ y: -1 }}
+              whileTap={{ scale: 0.95 }}
+              type="button"
+              className="xp-pill-btn"
+              onClick={() => {
+                setLeaderboardOpen(true);
+                void loadLeaderboard();
+              }}
+              title="Open Global XP Leaderboard"
+            >
+              <IconTrophy size={14} />
+              <span>Lv.{myLevelInfo.level}</span>
+              <span className="xp-pill-val">{myProfile?.xp ?? 0} XP</span>
+            </motion.button>
+          )}
           <motion.button
             whileHover={{ y: -1 }}
             whileTap={{ scale: 0.95 }}
@@ -588,6 +829,9 @@ export function App() {
           redName={redDisplayName}
           inputTool={inputTool}
           invalidAlert={invalidAlert}
+          countdown={countdown}
+          countdownSub={countdownSub}
+          xpReward={lastXpReward}
           greenDist={greenDist}
           redDist={redDist}
           onAction={handleAction}
@@ -755,6 +999,8 @@ export function App() {
         onSelectArenaSpeed={setArenaSpeedMs}
         onStartArena={() => handleResetLocal()}
         isSupabaseConfigured={isSupabaseConfigured}
+        isTelegram={isTelegram}
+        telegramUsername={tgUser?.username}
         nickname={nickname}
         onNicknameChange={setNickname}
         roomCodeInput={roomCodeInput}
@@ -773,6 +1019,15 @@ export function App() {
       />
 
       <RulesModal open={rulesModalOpen} onClose={() => setRulesModalOpen(false)} />
+
+      <LeaderboardModal
+        open={leaderboardOpen}
+        onClose={() => setLeaderboardOpen(false)}
+        myProfile={myProfile}
+        entries={leaderboard}
+        loading={leaderboardLoading}
+        onRefresh={() => void loadLeaderboard()}
+      />
     </div>
   );
 }
