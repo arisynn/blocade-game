@@ -174,19 +174,7 @@ export async function submitOnlineMove(
 ): Promise<BlocadeRoomRow> {
   if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
 
-  // Record move history idempotently even if a faster AgentLink reply already bumped blocade_rooms
-  await supabase.from('blocade_moves').upsert(
-    {
-      room_id: roomId,
-      move_number: nextState.moveCount,
-      player,
-      action_type: action.type,
-      payload: action.type === 'move' ? action.to : action.wall,
-    },
-    { onConflict: 'room_id,move_number', ignoreDuplicates: true },
-  );
-
-  // Monotonic update: never fail or overwrite when AgentLink already persisted a newer move_count
+  // Monotonic update first: 1 fast round-trip, never overwrites a faster AgentLink reply
   const { data: updated, error: updateError } = await supabase
     .from('blocade_rooms')
     .update({
@@ -210,6 +198,19 @@ export async function submitOnlineMove(
   if (updateError) {
     throw new Error(updateError.message);
   }
+
+  // Record move history asynchronously in background (never block turn progression)
+  void supabase.from('blocade_moves').upsert(
+    {
+      room_id: roomId,
+      move_number: nextState.moveCount,
+      player,
+      action_type: action.type,
+      payload: action.type === 'move' ? action.to : action.wall,
+    },
+    { onConflict: 'room_id,move_number', ignoreDuplicates: true },
+  );
+
   if (updated) {
     return updated as BlocadeRoomRow;
   }

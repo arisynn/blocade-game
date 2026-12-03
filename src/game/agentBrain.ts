@@ -22,6 +22,7 @@ export interface AgentProfile {
   wallAggression: number; // 0.6 (rush) .. 1.5 (heavy trapper)
   humanWallCount: number;
   lastHumanDist: number;
+  recentAgentKeys: string[];
 }
 
 export interface AgentDecision {
@@ -39,6 +40,7 @@ export function createAgentProfile(directive: AgentDirective = 'adaptive'): Agen
     wallAggression: directive === 'trapper' ? 1.4 : directive === 'rusher' ? 0.65 : 1.0,
     humanWallCount: 0,
     lastHumanDist: 8,
+    recentAgentKeys: [],
   };
 }
 
@@ -81,20 +83,29 @@ export function updateAgentProfile(
   };
 }
 
+export function recordAgentPosition(profile: AgentProfile, pos: Position): AgentProfile {
+  const key = `${pos.r},${pos.c}`;
+  const next = [...profile.recentAgentKeys, key].slice(-6);
+  return { ...profile, recentAgentKeys: next };
+}
+
 function evaluateBoard(state: GameState, agentPlayer: Player, profile: AgentProfile): number {
   if (state.winner === agentPlayer) return 100000;
   const opp = getOpponent(agentPlayer);
   if (state.winner === opp) return -100000;
 
-  const myDist = shortestPathLength(state.pawns[agentPlayer], getGoalRow(agentPlayer), state.walls);
+  const myGoal = getGoalRow(agentPlayer);
+  const myDist = shortestPathLength(state.pawns[agentPlayer], myGoal, state.walls);
   const oppDist = shortestPathLength(state.pawns[opp], getGoalRow(opp), state.walls);
 
   const wallDiff = (state.wallsLeft[agentPlayer] - state.wallsLeft[opp]) * (0.55 / profile.wallAggression);
   const tempoBonus = state.turn === opp ? 0 : 0.4;
-  return (oppDist - myDist) * 12 + wallDiff + tempoBonus;
+  // Tie-break slightly toward goal row so agent doesn't stall sideways
+  const rowProgress = (GRID_SIZE - 1 - Math.abs(state.pawns[agentPlayer].r - myGoal)) * 0.15;
+  return (oppDist - myDist) * 12 + wallDiff + tempoBonus + rowProgress;
 }
 
-function listCandidateActions(state: GameState, player: Player, maxWalls = 22): GameAction[] {
+function listCandidateActions(state: GameState, player: Player, maxWalls = 24): GameAction[] {
   const actions: GameAction[] = [];
   const pawnMoves = getValidPawnMoves(state, player);
   const goalRow = getGoalRow(player);
@@ -109,6 +120,7 @@ function listCandidateActions(state: GameState, player: Player, maxWalls = 22): 
 
   const opp = getOpponent(player);
   const oppPos = state.pawns[opp];
+  const oppGoal = getGoalRow(opp);
   const myPos = state.pawns[player];
   const wallCandidates: { action: GameAction; priority: number }[] = [];
   const orientations: Orientation[] = ['h', 'v'];
@@ -116,15 +128,17 @@ function listCandidateActions(state: GameState, player: Player, maxWalls = 22): 
   for (let r = 0; r < GRID_SIZE - 1; r++) {
     for (let c = 0; c < GRID_SIZE - 1; c++) {
       const distToOpp = Math.abs(r - oppPos.r) + Math.abs(c - oppPos.c);
+      const nearOppGoal =
+        (oppGoal === 0 ? r <= 1 : r >= GRID_SIZE - 3) && Math.abs(oppPos.r - oppGoal) <= 3;
       const nearWall = state.walls.some((w) => Math.abs(w.r - r) <= 1 && Math.abs(w.c - c) <= 1);
       const nearMe = Math.abs(r - myPos.r) <= 1 && Math.abs(c - myPos.c) <= 1;
-      if (distToOpp > 3 && !nearWall && !nearMe) continue;
+      if (distToOpp > 4 && !nearOppGoal && !nearWall && !nearMe) continue;
 
       for (const orientation of orientations) {
         const wall = { r, c, orientation };
         if (!validateWallPlacement(state, wall, player).valid) continue;
-        // Prioritize walls directly in front of opponent
-        const priority = (5 - distToOpp) + (nearWall ? 1.5 : 0);
+        // Prioritize walls directly in front of opponent or guarding goal row
+        const priority = (6 - distToOpp) + (nearOppGoal ? 2 : 0) + (nearWall ? 1.2 : 0);
         wallCandidates.push({ action: { type: 'wall', wall }, priority });
       }
     }
@@ -171,8 +185,8 @@ export function chooseAdaptiveAgentMove(
     const afterMe = applyAction(state, act);
     if (!afterMe) continue;
 
-    // 1-ply opponent best reply (pawn moves + top defensive walls when opp has walls)
-    const oppReplies = listCandidateActions(afterMe, opp, curMyDist <= 4 ? 10 : 4);
+    // Evaluate against opponent's best pawn replies (avoids 1-ply hypothetical-wall retreat loops)
+    const oppReplies = listCandidateActions(afterMe, opp, 0);
     let worstForMe = Infinity;
     for (const rep of oppReplies) {
       const afterOpp = applyAction(afterMe, rep);
@@ -190,10 +204,12 @@ export function chooseAdaptiveAgentMove(
       worstForMe = evaluateBoard(afterMe, agentPlayer, profile);
     }
 
-    // Slight preference to save walls when comfortably ahead
+    // Slight preference to save walls when ahead, and strongly penalize oscillating back to recent squares
     const wallSaveBias =
       act.type === 'wall' && curMyDist < curOppDist ? -1.4 / profile.wallAggression : 0;
-    const totalScore = worstForMe + wallSaveBias + (Math.random() - 0.5) * 0.12;
+    const revisitPenalty =
+      act.type === 'move' && profile.recentAgentKeys.includes(`${act.to.r},${act.to.c}`) ? -28 : 0;
+    const totalScore = worstForMe + wallSaveBias + revisitPenalty + (Math.random() - 0.5) * 0.08;
 
     if (totalScore > bestScore) {
       bestScore = totalScore;

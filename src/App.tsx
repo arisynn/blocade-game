@@ -19,6 +19,7 @@ import {
   createAgentProfile,
   inferLastHumanAction,
   precomputeSpeculativeCache,
+  recordAgentPosition,
   updateAgentProfile,
   type AgentDecision,
 } from './game/agentBrain.ts';
@@ -283,6 +284,7 @@ export function App() {
       else sfx.playMove();
 
       if (difficulty === 'tactical' && !next.winner) {
+        localProfileRef.current = recordAgentPosition(localProfileRef.current, next.pawns.red);
         localSpecCacheRef.current = precomputeSpeculativeCache(
           next,
           'red',
@@ -305,6 +307,7 @@ export function App() {
 
     if (mode === 'online') {
       if (!activeRoom || !myOnlineColor) return;
+      if (activeRoom.turn !== myOnlineColor) return;
       const prevRoom = activeRoom;
       lastSoundMoveRef.current = next.moveCount;
       // 1. Instant Broadcast straight to AgentLink Daemon (<25ms)
@@ -339,7 +342,8 @@ export function App() {
         setActiveRoom((cur) => (cur && cur.move_count > synced.move_count ? cur : synced));
         setOnlineError(null);
       } catch (err) {
-        setActiveRoom(prevRoom);
+        // Never overwrite a newer AgentLink state if Broadcast already advanced the match
+        setActiveRoom((cur) => (cur && cur.move_count > next.moveCount ? cur : prevRoom));
         setOnlineError(err instanceof Error ? err.message : 'Gagal mengirim langkah.');
       }
       return;
@@ -417,7 +421,9 @@ export function App() {
     try {
       const reset = await resetOnlineMatch(activeRoom);
       lastSoundMoveRef.current = 0;
+      setAgentThought(null);
       setActiveRoom(reset);
+      agentLinkRef.current?.emitRematch();
     } catch (err) {
       setOnlineError(err instanceof Error ? err.message : 'Gagal rematch.');
     } finally {

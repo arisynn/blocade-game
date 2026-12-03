@@ -25,6 +25,7 @@ export interface AgentLinkHandle {
     action: GameAction;
     nextState: GameState;
   }) => void;
+  emitRematch: () => void;
   close: () => void;
 }
 
@@ -74,6 +75,13 @@ export function connectAgentLink(
         type: 'broadcast',
         event: 'player_action',
         payload: packet,
+      });
+    },
+    emitRematch() {
+      void channel.send({
+        type: 'broadcast',
+        event: 'rematch',
+        payload: { ts: Date.now() },
       });
     },
     close() {

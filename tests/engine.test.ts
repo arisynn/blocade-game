@@ -7,6 +7,7 @@ import {
   decodeCompactAction,
   encodeCompactAction,
   precomputeSpeculativeCache,
+  recordAgentPosition,
 } from '../src/game/agentBrain.js';
 import { chooseAIMove } from '../src/game/ai.js';
 import {
@@ -117,4 +118,24 @@ test('AgentLink speculative precompute produces cache hit and compact tokens rou
     moveCount: 7,
     action: { type: 'wall', wall: { r: 3, c: 4, orientation: 'h' } },
   });
+});
+
+test('AgentLink does not oscillate backwards when row 0 is partially walled', () => {
+  const s = createInitialState();
+  s.pawns.green = { r: 1, c: 2 };
+  s.pawns.red = { r: 5, c: 0 };
+  s.wallsLeft.green = 0;
+  s.wallsLeft.red = 7;
+  s.walls.push(
+    { r: 0, c: 1, orientation: 'h', owner: 'red' },
+    { r: 0, c: 3, orientation: 'h', owner: 'red' },
+    { r: 0, c: 5, orientation: 'h', owner: 'red' },
+  );
+  let profile = createAgentProfile('adaptive');
+  profile = recordAgentPosition(profile, { r: 1, c: 3 });
+  const decision = chooseAdaptiveAgentMove(s, 'green', profile);
+  assert.equal(decision.action.type, 'move');
+  if (decision.action.type === 'move') {
+    assert.deepEqual(decision.action.to, { r: 1, c: 1 });
+  }
 });

@@ -4,6 +4,7 @@ import {
   chooseAdaptiveAgentMove,
   createAgentProfile,
   precomputeSpeculativeCache,
+  recordAgentPosition,
   updateAgentProfile,
   boardKey,
 } from '../.tmp-agent/agentBrain.js';
@@ -189,7 +190,8 @@ async function handleTurn(state, lastHumanActionType) {
       `[Move ${nextState.moveCount}] ${tag} (${decision.thinkMs}ms) -> ${JSON.stringify(decision.action)} | ${decision.thought}`,
     );
 
-    // 2. Pre-compute speculative replies while human reads & thinks
+    // 2. Record position & pre-compute speculative replies while human reads & thinks
+    profile = recordAgentPosition(profile, nextState.pawns[agentColor]);
     speculativeCache = precomputeSpeculativeCache(nextState, agentColor, profile);
 
     // 3. Persist state to Postgres monotonically (never blocked if browser's prior write is still in flight)
@@ -251,6 +253,22 @@ linkChannel
           speculativeHit: false,
         },
       });
+    }
+  })
+  .on('broadcast', { event: 'rematch' }, () => {
+    lastProcessedMoveCount = -1;
+    speculativeCache.clear();
+    profile = createAgentProfile(profile.directive);
+    const fresh = {
+      pawns: { green: { r: 8, c: 4 }, red: { r: 0, c: 4 } },
+      wallsLeft: { green: 10, red: 10 },
+      walls: [],
+      turn: 'green',
+      winner: null,
+      moveCount: 0,
+    };
+    if (agentColor === 'green') {
+      void handleTurn(fresh);
     }
   })
   .on('broadcast', { event: 'player_action' }, ({ payload }) => {
