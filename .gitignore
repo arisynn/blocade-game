@@ -16,5 +16,8 @@ dist-ssr
 # Vercel
 .vercel
 
+# Tests
+.tmp-test
+
 # Editor
 .DS_Store

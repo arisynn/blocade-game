@@ -5,7 +5,7 @@ import {
   getValidPawnMoves,
   shortestPathLength,
   validateWallPlacement,
-} from './engine.ts';
+} from './engine.js';
 import {
   GRID_SIZE,
   type AIDifficulty,
@@ -13,7 +13,7 @@ import {
   type GameState,
   type Orientation,
   type Player,
-} from './types.ts';
+} from './types.js';
 
 function evaluateState(state: GameState, aiPlayer: Player): number {
   if (state.winner === aiPlayer) return 10000;

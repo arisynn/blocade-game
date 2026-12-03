@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chooseAIMove } from '../src/game/ai.ts';
+import { chooseAIMove } from '../src/game/ai.js';
 import {
   applyAction,
   createInitialState,
   getValidPawnMoves,
   shortestPathLength,
   validateWallPlacement,
-} from '../src/game/engine.ts';
+} from '../src/game/engine.js';
 
 test('initial state starts green at bottom center and red at top center', () => {
   const s = createInitialState();

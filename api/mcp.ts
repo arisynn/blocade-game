@@ -6,7 +6,7 @@ import {
   getValidPawnMoves,
   shortestPathLength,
   validateWallPlacement,
-} from '../src/game/engine.ts';
+} from '../src/game/engine.js';
 import {
   GRID_SIZE,
   type GameAction,
@@ -14,7 +14,7 @@ import {
   type Orientation,
   type Player,
   type Wall,
-} from '../src/game/types.ts';
+} from '../src/game/types.js';
 
 interface RoomRow {
   id: number;
