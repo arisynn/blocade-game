@@ -192,7 +192,7 @@ async function handleTurn(state, lastHumanActionType) {
     // 2. Pre-compute speculative replies while human reads & thinks
     speculativeCache = precomputeSpeculativeCache(nextState, agentColor, profile);
 
-    // 3. Persist state to Postgres asynchronously
+    // 3. Persist state to Postgres monotonically (never blocked if browser's prior write is still in flight)
     const { data: saved } = await sb
       .from('blocade_rooms')
       .update({
@@ -209,19 +209,22 @@ async function handleTurn(state, lastHumanActionType) {
         move_count: nextState.moveCount,
       })
       .eq('id', room.id)
-      .eq('move_count', state.moveCount)
+      .lt('move_count', nextState.moveCount)
       .select()
-      .single();
+      .maybeSingle();
 
     if (saved) room = saved;
 
-    await sb.from('blocade_moves').insert({
-      room_id: room.id,
-      move_number: nextState.moveCount,
-      player: agentColor,
-      action_type: decision.action.type,
-      payload: decision.action.type === 'move' ? decision.action.to : decision.action.wall,
-    });
+    await sb.from('blocade_moves').upsert(
+      {
+        room_id: room.id,
+        move_number: nextState.moveCount,
+        player: agentColor,
+        action_type: decision.action.type,
+        payload: decision.action.type === 'move' ? decision.action.to : decision.action.wall,
+      },
+      { onConflict: 'room_id,move_number', ignoreDuplicates: true },
+    );
 
     if (nextState.winner) {
       console.log(`Match finished! Winner: ${nextState.winner}`);

@@ -174,6 +174,19 @@ export async function submitOnlineMove(
 ): Promise<BlocadeRoomRow> {
   if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
 
+  // Record move history idempotently even if a faster AgentLink reply already bumped blocade_rooms
+  await supabase.from('blocade_moves').upsert(
+    {
+      room_id: roomId,
+      move_number: nextState.moveCount,
+      player,
+      action_type: action.type,
+      payload: action.type === 'move' ? action.to : action.wall,
+    },
+    { onConflict: 'room_id,move_number', ignoreDuplicates: true },
+  );
+
+  // Monotonic update: never fail or overwrite when AgentLink already persisted a newer move_count
   const { data: updated, error: updateError } = await supabase
     .from('blocade_rooms')
     .update({
@@ -190,23 +203,36 @@ export async function submitOnlineMove(
       move_count: nextState.moveCount,
     })
     .eq('id', roomId)
-    .eq('move_count', expectedMoveCount)
+    .lt('move_count', nextState.moveCount)
     .select()
-    .single();
+    .maybeSingle();
 
-  if (updateError || !updated) {
-    throw new Error(updateError?.message || 'State sudah berubah, sinkronkan ulang.');
+  if (updateError) {
+    throw new Error(updateError.message);
+  }
+  if (updated) {
+    return updated as BlocadeRoomRow;
   }
 
-  await supabase.from('blocade_moves').insert({
-    room_id: roomId,
-    move_number: nextState.moveCount,
-    player,
-    action_type: action.type,
-    payload: action.type === 'move' ? action.to : action.wall,
-  });
+  // If 0 rows matched, check whether AgentLink already advanced Postgres past our move_count
+  const { data: current, error: fetchErr } = await supabase
+    .from('blocade_rooms')
+    .select('*')
+    .eq('id', roomId)
+    .single();
 
-  return updated as BlocadeRoomRow;
+  if (fetchErr || !current) {
+    throw new Error(fetchErr?.message || 'Gagal sinkronisasi room.');
+  }
+  const curRoom = current as BlocadeRoomRow;
+  if (curRoom.move_count >= nextState.moveCount) {
+    return curRoom;
+  }
+  if (curRoom.move_count !== expectedMoveCount) {
+    throw new Error('State sudah berubah, sinkronkan ulang.');
+  }
+
+  throw new Error('Gagal menyimpan langkah ke database.');
 }
 
 export async function resetOnlineMatch(room: BlocadeRoomRow): Promise<BlocadeRoomRow> {
