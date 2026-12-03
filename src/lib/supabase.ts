@@ -241,8 +241,9 @@ export function subscribeToRoom(
   onUpdate: (room: BlocadeRoomRow) => void,
 ): RealtimeChannel | null {
   if (!supabase) return null;
+  const client = supabase;
 
-  const channel = supabase
+  const channel = client
     .channel(`blocade-room-${roomId}`)
     .on(
       'postgres_changes',
@@ -258,7 +259,19 @@ export function subscribeToRoom(
         }
       },
     )
-    .subscribe();
+    .subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') {
+        // Catch up any state transition that happened during WebSocket handshake
+        const { data } = await client
+          .from('blocade_rooms')
+          .select('*')
+          .eq('id', roomId)
+          .single();
+        if (data) {
+          onUpdate(data as BlocadeRoomRow);
+        }
+      }
+    });
 
   return channel;
 }

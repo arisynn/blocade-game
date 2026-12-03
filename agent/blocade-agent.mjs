@@ -234,6 +234,21 @@ async function handleTurn(state, lastHumanActionType) {
 linkChannel
   .on('broadcast', { event: 'human_ping' }, () => {
     emitPresence();
+    // Small delay ensures client finished joining; push latest state if agent already moved
+    if (room.move_count > 0) {
+      void linkChannel.send({
+        type: 'broadcast',
+        event: 'agent_action',
+        payload: {
+          player: agentColor,
+          action: { type: 'move', to: { r: room.green_row, c: room.green_col } },
+          nextState: roomToState(room),
+          thought: 'Synced & ready for your move',
+          thinkMs: 1,
+          speculativeHit: false,
+        },
+      });
+    }
   })
   .on('broadcast', { event: 'player_action' }, ({ payload }) => {
     if (payload?.nextState && payload?.player === humanColor) {
