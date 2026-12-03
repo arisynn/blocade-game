@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useMemo, useState } from 'react';
-import { validateWallPlacement } from '../game/engine.ts';
+import { validateWallPlacement } from '../game/engine.js';
 import {
   GRID_SIZE,
   type GameAction,
@@ -9,7 +9,8 @@ import {
   type Player,
   type Position,
   type Wall,
-} from '../game/types.ts';
+} from '../game/types.js';
+import { PawnIllustration, VictoryTrophyArt } from './Icons.js';
 
 export type InputTool = 'auto' | 'move' | 'wall-h' | 'wall-v';
 
@@ -18,6 +19,8 @@ interface BoardProps {
   validMoves: Position[];
   canInteract: boolean;
   localPlayerLabel?: string;
+  greenName?: string;
+  redName?: string;
   inputTool: InputTool;
   invalidAlert: { r: number; c: number; orientation: Orientation; message: string } | null;
   greenDist: number;
@@ -29,7 +32,20 @@ interface BoardProps {
 }
 
 const TRACK_COUNT = GRID_SIZE * 2 - 1;
-const SNAP_EASE = [0.16, 1, 0.3, 1] as const;
+const SMOOTH_EASE = [0.22, 1, 0.36, 1] as const;
+
+const CONFETTI_PIECES = [
+  { x: -112, y: -74, r: -38, color: '#6FD0AC', w: 9, h: 5 },
+  { x: -78, y: -102, r: 24, color: '#F59A91', w: 7, h: 7 },
+  { x: -32, y: -116, r: -54, color: '#F2C06B', w: 10, h: 5 },
+  { x: 26, y: -118, r: 42, color: '#9D96EC', w: 8, h: 5 },
+  { x: 74, y: -98, r: -28, color: '#6FD0AC', w: 7, h: 7 },
+  { x: 114, y: -70, r: 52, color: '#F59A91', w: 10, h: 5 },
+  { x: -124, y: -14, r: 30, color: '#F2C06B', w: 8, h: 5 },
+  { x: 122, y: -12, r: -42, color: '#9D96EC', w: 9, h: 5 },
+  { x: -96, y: 52, r: -24, color: '#9D96EC', w: 7, h: 7 },
+  { x: 96, y: 54, r: 34, color: '#6FD0AC', w: 9, h: 5 },
+];
 
 function wallToGridStyle(wall: Omit<Wall, 'owner'>) {
   if (wall.orientation === 'h') {
@@ -49,6 +65,8 @@ export function Board({
   validMoves,
   canInteract,
   localPlayerLabel,
+  greenName = 'Mint',
+  redName = 'Coral',
   inputTool,
   invalidAlert,
   greenDist,
@@ -101,10 +119,10 @@ export function Board({
     if (!check.valid) {
       const msg =
         check.reason === 'no-path'
-          ? 'Illegal wall: cannot trap a player with zero path!'
+          ? 'Keep at least one open path to the goal!'
           : check.reason === 'crossing'
-            ? 'Illegal wall: crosses an existing wall'
-            : 'Illegal wall: overlaps another wall';
+            ? 'Cannot cross an existing wall'
+            : 'Cannot overlap another wall';
       onInvalidWall(candidate, msg);
       return;
     }
@@ -121,25 +139,31 @@ export function Board({
         layout
         layoutId={`pawn-${player}`}
         transition={{
-          type: 'spring',
-          stiffness: 430,
-          damping: 25,
-          mass: 0.65,
+          layout: { type: 'spring', stiffness: 320, damping: 25, mass: 0.72 },
+          duration: 0.35,
+          ease: SMOOTH_EASE,
         }}
         animate={
           isTurn
-            ? { scale: [1, 1.08, 1.04], y: [0, -2, 0] }
-            : { scale: 0.96, y: 0 }
+            ? { scale: 1.04, y: -1.5 }
+            : { scale: 0.94, y: 0 }
         }
         className={`pawn pawn-${player} ${isTurn ? 'pawn-active' : ''}`}
         style={{
           gridRow: pos.r * 2 + 1,
           gridColumn: pos.c * 2 + 1,
         }}
-        aria-label={`${player} pawn at row ${pos.r + 1} column ${pos.c + 1}`}
+        aria-label={`${player === 'green' ? 'Mint' : 'Coral'} pawn at row ${pos.r + 1} column ${pos.c + 1}`}
       >
-        <span className="pawn-shine" />
-        {isTurn && <span className={`pawn-ring pawn-ring-${player}`} />}
+        {isTurn && (
+          <motion.span
+            className={`pawn-halo pawn-halo-${player}`}
+            initial={{ scale: 0.82, opacity: 0.4 }}
+            animate={{ scale: [0.88, 1.24, 0.88], opacity: [0.5, 0.14, 0.5] }}
+            transition={{ duration: 2.1, repeat: Infinity, ease: 'easeInOut' }}
+          />
+        )}
+        <PawnIllustration color={player} />
       </motion.div>
     );
   }
@@ -147,34 +171,59 @@ export function Board({
   const tracks = Array.from({ length: TRACK_COUNT }, (_, i) => i);
   const lastWallIndex = state.walls.length - 1;
 
+  const activeName = state.turn === 'green' ? greenName : redName;
+  const winnerName = state.winner === 'green' ? greenName : redName;
+
+  const winHeadline = state.winner
+    ? localPlayerLabel
+      ? state.winner === (localPlayerLabel.toLowerCase() as Player)
+        ? 'Victory!'
+        : `${winnerName} Wins`
+      : `${winnerName} Wins`
+    : '';
+
   return (
     <motion.div
       className="board-shell"
+      initial={{ opacity: 0, y: 12, scale: 0.98 }}
       animate={
         invalidAlert
-          ? { x: [0, -6, 6, -4, 4, 0] }
-          : { scale: state.walls.length > 0 ? [1, 0.993, 1] : 1 }
+          ? { opacity: 1, y: 0, scale: 1, x: [0, -5, 5, -3, 3, 0] }
+          : { opacity: 1, y: 0, scale: 1, x: 0 }
       }
-      transition={{ duration: invalidAlert ? 0.28 : 0.22, ease: SNAP_EASE }}
+      transition={{ duration: invalidAlert ? 0.28 : 0.42, ease: SMOOTH_EASE }}
     >
       <div className="board-brand-bar">
-        <span className="blocade-badge">BLOCADE</span>
+        <div className="board-title-wrap">
+          <span className="blocade-badge">BLOCADE</span>
+          <span className="board-move-counter">Move {state.moveCount}</span>
+        </div>
+
         <div className="board-status-group">
-          {(greenDist <= 2 || redDist <= 2) && !state.winner && (
-            <motion.span
-              initial={{ scale: 0.7, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              className="match-point-chip"
-            >
-              MATCH POINT
-            </motion.span>
-          )}
-          <span className="board-turn-chip">
-            <span className={`dot dot-${state.turn}`} />
-            {state.winner
-              ? `${state.winner === 'green' ? 'Green' : 'Red'} Wins`
-              : `${state.turn === 'green' ? 'Green' : 'Red'} Turn`}
-          </span>
+          <AnimatePresence>
+            {(greenDist <= 2 || redDist <= 2) && !state.winner && (
+              <motion.span
+                key="match-point"
+                initial={{ scale: 0.75, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.75, opacity: 0 }}
+                transition={{ type: 'spring', stiffness: 400, damping: 24 }}
+                className="match-point-chip"
+              >
+                Match Point
+              </motion.span>
+            )}
+          </AnimatePresence>
+          <motion.span
+            key={state.winner ? `win-${state.winner}` : `turn-${state.turn}`}
+            initial={{ y: -4, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ duration: 0.22, ease: SMOOTH_EASE }}
+            className={`board-turn-chip turn-chip-${state.winner ?? state.turn}`}
+          >
+            <span className={`dot dot-${state.winner ?? state.turn}`} />
+            {state.winner ? `${winnerName} Won` : `${activeName}'s Turn`}
+          </motion.span>
         </div>
       </div>
 
@@ -200,10 +249,12 @@ export function Board({
                     ? `cell-goal-red ${redDist <= 2 ? 'cell-goal-pulse-red' : ''}`
                     : '';
               return (
-                <button
+                <motion.button
                   key={`c-${r}-${c}`}
                   type="button"
                   disabled={!isValidTarget}
+                  whileHover={isValidTarget ? { scale: 1.05 } : undefined}
+                  whileTap={isValidTarget ? { scale: 0.93 } : undefined}
                   onClick={() => {
                     if (isValidTarget) {
                       setHoverWall(null);
@@ -216,13 +267,13 @@ export function Board({
                 >
                   {isValidTarget && (
                     <motion.span
-                      initial={{ scale: 0.3, opacity: 0 }}
-                      animate={{ scale: [0.88, 1.12, 0.92], opacity: 0.92 }}
-                      transition={{ duration: 1.3, repeat: Infinity, ease: 'easeInOut' }}
+                      initial={{ scale: 0.35, opacity: 0 }}
+                      animate={{ scale: [0.84, 1.08, 0.84], opacity: [0.78, 1, 0.78] }}
+                      transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut' }}
                       className={`move-dot move-dot-${state.turn}`}
                     />
                   )}
-                </button>
+                </motion.button>
               );
             }
 
@@ -268,21 +319,26 @@ export function Board({
           }),
         )}
 
-        {/* Placed walls with slam kinetic spring */}
+        {/* Placed walls with smooth tactile settle */}
         {state.walls.map((w, idx) => (
           <motion.div
             key={`wall-${idx}-${w.orientation}-${w.r}-${w.c}`}
-            initial={idx === lastWallIndex ? { scale: 1.35, opacity: 0.5 } : false}
+            initial={idx === lastWallIndex ? { scale: 1.24, opacity: 0.25 } : false}
             animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: 'spring', stiffness: 520, damping: 24 }}
-            className={`placed-wall wall-${w.owner} wall-${w.orientation}`}
+            transition={{ type: 'spring', stiffness: 400, damping: 23 }}
+            className={`placed-wall wall-${w.owner} wall-${w.orientation} ${
+              idx === lastWallIndex ? 'wall-latest' : ''
+            }`}
             style={wallToGridStyle(w)}
           />
         ))}
 
         {/* Hover preview wall */}
         {hoverWall && hoverValidation && (
-          <div
+          <motion.div
+            initial={{ opacity: 0, scale: 0.92 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.14 }}
             className={`placed-wall preview-wall wall-${state.turn} wall-${hoverWall.orientation} ${
               hoverValidation.valid ? 'preview-valid' : 'preview-invalid'
             }`}
@@ -290,15 +346,15 @@ export function Board({
           />
         )}
 
-        {/* Blue ! illegal wall warning badge */}
+        {/* Gentle sky-blue illegal wall badge */}
         <AnimatePresence>
           {(invalidAlert || (hoverWall && hoverValidation && !hoverValidation.valid)) && (
             <motion.div
               key="illegal-bang"
-              initial={{ scale: 0.3, rotate: -18, opacity: 0 }}
-              animate={{ scale: [1.25, 0.95, 1], rotate: 0, opacity: 1 }}
-              exit={{ scale: 0.4, opacity: 0 }}
-              transition={{ duration: 0.2, ease: SNAP_EASE }}
+              initial={{ scale: 0.35, rotate: -14, opacity: 0 }}
+              animate={{ scale: [1.18, 0.95, 1], rotate: 0, opacity: 1 }}
+              exit={{ scale: 0.45, opacity: 0 }}
+              transition={{ duration: 0.2, ease: SMOOTH_EASE }}
               className="illegal-badge"
               style={{
                 gridRow: (invalidAlert?.r ?? hoverWall!.r) * 2 + 2,
@@ -311,101 +367,113 @@ export function Board({
           )}
         </AnimatePresence>
 
-        {/* Pawns */}
+        {/* Sculpted pastel pawns */}
         {renderPawn('red')}
         {renderPawn('green')}
       </div>
 
-      {/* Floating in-board illegal banner (zero layout shift!) */}
+      {/* Floating in-board gentle warning pill (zero layout shift!) */}
       <AnimatePresence>
         {invalidAlert && (
           <motion.div
             initial={{ y: 12, opacity: 0, scale: 0.94 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}
             exit={{ y: 8, opacity: 0, scale: 0.95 }}
-            transition={{ duration: 0.18, ease: SNAP_EASE }}
+            transition={{ duration: 0.2, ease: SMOOTH_EASE }}
             className="board-floating-alert"
             role="alert"
           >
-            <span className="toast-bang">!</span> {invalidAlert.message}
+            <span className="toast-bang">!</span>
+            <span>{invalidAlert.message}</span>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Motion-Graphic Victory Overlay */}
+      {/* Pastel Motion-Graphic Victory Celebration Overlay */}
       <AnimatePresence>
         {state.winner && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.25 }}
+            transition={{ duration: 0.28 }}
             className="win-overlay"
             role="dialog"
             aria-live="polite"
           >
             <div className="win-starburst" aria-hidden="true" />
+            {/* Pastel Confetti Ribbons */}
+            <div className="win-confetti-layer" aria-hidden="true">
+              {CONFETTI_PIECES.map((c, idx) => (
+                <motion.span
+                  key={idx}
+                  className="confetti-piece"
+                  style={{ background: c.color, width: c.w, height: c.h }}
+                  initial={{ x: 0, y: 0, scale: 0.2, rotate: 0, opacity: 0 }}
+                  animate={{
+                    x: c.x,
+                    y: c.y,
+                    scale: [0.4, 1.15, 0.95],
+                    rotate: c.r,
+                    opacity: [0, 1, 0.85],
+                  }}
+                  transition={{
+                    duration: 0.72,
+                    delay: 0.05 + idx * 0.025,
+                    ease: SMOOTH_EASE,
+                  }}
+                />
+              ))}
+            </div>
+
             <motion.div
-              initial={{ scale: 0.72, y: 24, opacity: 0 }}
+              initial={{ scale: 0.82, y: 20, opacity: 0 }}
               animate={{ scale: 1, y: 0, opacity: 1 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 22 }}
+              transition={{ type: 'spring', stiffness: 330, damping: 24 }}
               className="win-card"
             >
-              <motion.svg
-                initial={{ y: -22, rotate: -10, scale: 0.6 }}
-                animate={{ y: 0, rotate: 0, scale: 1 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 18, delay: 0.08 }}
-                className="win-crown"
-                viewBox="0 0 64 48"
-                fill="none"
-                aria-hidden="true"
+              <motion.div
+                initial={{ y: -16, scale: 0.72, rotate: -6 }}
+                animate={{ y: 0, scale: 1, rotate: 0 }}
+                transition={{ type: 'spring', stiffness: 380, damping: 20, delay: 0.08 }}
               >
-                <path
-                  d="M6 38L2 14L19 25L32 8L45 25L62 14L58 38H6Z"
-                  fill="url(#crownGrad)"
-                  stroke="#FDE68A"
-                  strokeWidth="2"
-                  strokeLinejoin="round"
-                />
-                <rect x="6" y="40" width="52" height="5" rx="2.5" fill="#D97706" />
-                <circle cx="32" cy="6" r="3" fill="#FEF08A" />
-                <circle cx="2" cy="12" r="2.5" fill="#FEF08A" />
-                <circle cx="62" cy="12" r="2.5" fill="#FEF08A" />
-                <defs>
-                  <linearGradient id="crownGrad" x1="32" y1="8" x2="32" y2="38" gradientUnits="userSpaceOnUse">
-                    <stop stopColor="#FDE047" />
-                    <stop offset="1" stopColor="#D97706" />
-                  </linearGradient>
-                </defs>
-              </motion.svg>
+                <VictoryTrophyArt winner={state.winner} />
+              </motion.div>
+
               <motion.h2
-                initial={{ scale: 1.25, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ duration: 0.28, ease: SNAP_EASE, delay: 0.12 }}
+                initial={{ y: 8, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ duration: 0.28, ease: SMOOTH_EASE, delay: 0.14 }}
                 className="win-title"
               >
-                {localPlayerLabel
-                  ? state.winner === (localPlayerLabel.toLowerCase() as Player)
-                    ? 'You win'
-                    : `${state.winner === 'green' ? 'Green' : 'Red'} wins`
-                  : state.winner === 'green'
-                    ? 'You win'
-                    : 'Red wins'}
+                {winHeadline}
               </motion.h2>
               <div className={`win-underline win-underline-${state.winner}`} />
               <p className="win-sub">
-                {state.moveCount} moves · {state.winner === 'green' ? 'Green' : 'Red'} reached the goal row
+                Finished in <strong>{state.moveCount}</strong> moves · {winnerName} reached the goal row
               </p>
               <div className="win-actions">
                 {onRematch && (
-                  <button type="button" className="btn-primary" onClick={onRematch}>
+                  <motion.button
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.96 }}
+                    type="button"
+                    className="btn-primary"
+                    onClick={onRematch}
+                  >
                     Play Again
-                  </button>
+                  </motion.button>
                 )}
                 {onOpenModes && (
-                  <button type="button" className="btn-secondary" onClick={onOpenModes}>
+                  <motion.button
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.96 }}
+                    type="button"
+                    className="btn-secondary"
+                    onClick={onOpenModes}
+                  >
                     Change Mode
-                  </button>
+                  </motion.button>
                 )}
               </div>
             </motion.div>

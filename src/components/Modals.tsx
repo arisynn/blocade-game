@@ -1,24 +1,33 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import type { ReactNode } from 'react';
-import { BUILT_IN_AGENTS } from '../game/agents/registry.js';
+import { BUILT_IN_AGENTS, getAgentById } from '../game/agents/registry.js';
 import type { GameMode } from '../game/types.js';
 import type { BlocadeRoomRow } from '../lib/supabase.js';
 import {
+  BotAvatar,
   IconArena,
   IconBot,
   IconClose,
   IconGlobe,
   IconLocal2P,
+  RulesDiagram,
 } from './Icons.js';
+
+function agentVariant(id: string): 'tactician' | 'grandmaster' | 'casual' {
+  if (id === 'grandmaster') return 'grandmaster';
+  if (id === 'casual') return 'casual';
+  return 'tactician';
+}
 
 interface ModalShellProps {
   open: boolean;
   title: string;
+  subtitle?: string;
   onClose: () => void;
   children: ReactNode;
 }
 
-export function ModalShell({ open, title, onClose, children }: ModalShellProps) {
+export function ModalShell({ open, title, subtitle, onClose, children }: ModalShellProps) {
   return (
     <AnimatePresence>
       {open && (
@@ -27,25 +36,35 @@ export function ModalShell({ open, title, onClose, children }: ModalShellProps) 
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
+          transition={{ duration: 0.2 }}
           onClick={onClose}
         >
           <motion.div
             className="modal-card"
-            initial={{ scale: 0.88, y: 18, opacity: 0 }}
+            initial={{ scale: 0.9, y: 20, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.92, y: 12, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+            exit={{ scale: 0.94, y: 12, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
             aria-label={title}
           >
             <div className="modal-header">
-              <h3>{title}</h3>
-              <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
+              <div>
+                <h3>{title}</h3>
+                {subtitle && <p className="modal-subtitle">{subtitle}</p>}
+              </div>
+              <motion.button
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.92 }}
+                type="button"
+                className="modal-close"
+                onClick={onClose}
+                aria-label="Close"
+              >
                 <IconClose />
-              </button>
+              </motion.button>
             </div>
             <div className="modal-body">{children}</div>
           </motion.div>
@@ -118,31 +137,42 @@ export function ModeLobbyModal({
   onLeaveRoom,
   onRematchOnline,
 }: ModeLobbyModalProps) {
+  const greenPreview = getAgentById(arenaGreenId);
+  const redPreview = getAgentById(arenaRedId);
+
   return (
-    <ModalShell open={open} title="Game Mode & Arena" onClose={onClose}>
+    <ModalShell
+      open={open}
+      title="Play BLOCADE"
+      subtitle="Choose a mode or watch a live bot showdown"
+      onClose={onClose}
+    >
       <div className="modal-section">
         <div className="mode-grid-4">
-          <button
+          <motion.button
+            whileTap={{ scale: 0.96 }}
             type="button"
-            className={`mode-card ${mode === 'ai' ? 'active' : ''}`}
+            className={`mode-card mode-card-mint ${mode === 'ai' ? 'active' : ''}`}
             onClick={() => onSelectMode('ai')}
           >
             <span className="mode-icon"><IconBot /></span>
-            <strong>Vs Agent</strong>
-            <span>Challenge AI</span>
-          </button>
-          <button
+            <strong>Vs Bot</strong>
+            <span>Solo challenge</span>
+          </motion.button>
+          <motion.button
+            whileTap={{ scale: 0.96 }}
             type="button"
-            className={`mode-card ${mode === 'arena' ? 'active' : ''}`}
+            className={`mode-card mode-card-lavender ${mode === 'arena' ? 'active' : ''}`}
             onClick={() => onSelectMode('arena')}
           >
             <span className="mode-icon"><IconArena /></span>
             <strong>AI Arena</strong>
-            <span>Agent vs Agent</span>
-          </button>
-          <button
+            <span>Bot vs Bot</span>
+          </motion.button>
+          <motion.button
+            whileTap={{ scale: 0.96 }}
             type="button"
-            className={`mode-card ${mode === 'local' ? 'active' : ''}`}
+            className={`mode-card mode-card-peach ${mode === 'local' ? 'active' : ''}`}
             onClick={() => {
               onSelectMode('local');
               onClose();
@@ -150,27 +180,36 @@ export function ModeLobbyModal({
           >
             <span className="mode-icon"><IconLocal2P /></span>
             <strong>2P Local</strong>
-            <span>1 screen duel</span>
-          </button>
-          <button
+            <span>Pass & play</span>
+          </motion.button>
+          <motion.button
+            whileTap={{ scale: 0.96 }}
             type="button"
-            className={`mode-card ${mode === 'online' ? 'active' : ''}`}
+            className={`mode-card mode-card-sky ${mode === 'online' ? 'active' : ''}`}
             onClick={() => onSelectMode('online')}
           >
             <span className="mode-icon"><IconGlobe /></span>
             <strong>Online</strong>
-            <span>Room multiplayer</span>
-          </button>
+            <span>Live room</span>
+          </motion.button>
         </div>
       </div>
 
       {mode === 'ai' && (
-        <div className="modal-section">
-          <span className="section-label">Choose Opponent Agent</span>
+        <motion.div
+          key="section-ai"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2 }}
+          className="modal-section"
+        >
+          <span className="section-label">Choose Opponent</span>
           <div className="agent-list">
             {BUILT_IN_AGENTS.map((agent) => (
-              <button
+              <motion.button
                 key={agent.id}
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.98 }}
                 type="button"
                 className={`agent-pick-card ${selectedAgentId === agent.id ? 'active' : ''}`}
                 onClick={() => {
@@ -178,23 +217,49 @@ export function ModeLobbyModal({
                   onClose();
                 }}
               >
-                <div>
-                  <strong>{agent.name}</strong>
-                  <span className="agent-sub">{agent.tagline}</span>
+                <div className="agent-pick-left">
+                  <BotAvatar variant={agentVariant(agent.id)} color="red" size={36} />
+                  <div>
+                    <strong>{agent.name}</strong>
+                    <span className="agent-sub">{agent.tagline}</span>
+                  </div>
                 </div>
-                <span className="agent-author">{agent.author}</span>
-              </button>
+                <span className={`agent-tier tier-${agent.id}`}>{agent.author}</span>
+              </motion.button>
             ))}
           </div>
-        </div>
+        </motion.div>
       )}
 
       {mode === 'arena' && (
-        <div className="modal-section">
-          <span className="section-label">Arena Matchup (AI vs AI)</span>
+        <motion.div
+          key="section-arena"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2 }}
+          className="modal-section"
+        >
+          <div className="arena-versus-banner">
+            <div className="versus-side">
+              <BotAvatar variant={agentVariant(greenPreview.id)} color="green" size={34} />
+              <div>
+                <span className="versus-color-tag tag-green">Mint</span>
+                <strong>{greenPreview.name}</strong>
+              </div>
+            </div>
+            <span className="versus-pill">VS</span>
+            <div className="versus-side versus-right">
+              <div>
+                <span className="versus-color-tag tag-red">Coral</span>
+                <strong>{redPreview.name}</strong>
+              </div>
+              <BotAvatar variant={agentVariant(redPreview.id)} color="red" size={34} />
+            </div>
+          </div>
+
           <div className="arena-selectors">
             <label className="field-label">
-              Green (Bottom → Top)
+              Mint Bot (Bottom → Top)
               <select
                 className="text-input"
                 value={arenaGreenId}
@@ -208,7 +273,7 @@ export function ModeLobbyModal({
               </select>
             </label>
             <label className="field-label">
-              Red (Top → Bottom)
+              Coral Bot (Top → Bottom)
               <select
                 className="text-input"
                 value={arenaRedId}
@@ -230,18 +295,20 @@ export function ModeLobbyModal({
               className={arenaSpeedMs >= 400 ? 'active' : ''}
               onClick={() => onSelectArenaSpeed(450)}
             >
-              Normal (450ms)
+              Smooth (Normal)
             </button>
             <button
               type="button"
               className={arenaSpeedMs < 400 ? 'active' : ''}
               onClick={() => onSelectArenaSpeed(160)}
             >
-              Turbo (160ms)
+              Turbo (Fast)
             </button>
           </div>
 
-          <button
+          <motion.button
+            whileHover={{ scale: 1.01 }}
+            whileTap={{ scale: 0.97 }}
             type="button"
             className="btn-primary full-width"
             onClick={() => {
@@ -249,15 +316,21 @@ export function ModeLobbyModal({
               onClose();
             }}
           >
-            Start Arena Battle
-          </button>
-        </div>
+            Start Arena Duel
+          </motion.button>
+        </motion.div>
       )}
 
       {mode === 'online' && (
-        <div className="modal-section">
+        <motion.div
+          key="section-online"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2 }}
+          className="modal-section"
+        >
           {!isSupabaseConfigured ? (
-            <p className="muted">Supabase env vars belum terpasang.</p>
+            <p className="muted">Online service is not configured in this environment.</p>
           ) : !activeRoom ? (
             <div className="online-setup">
               <label className="field-label">
@@ -271,14 +344,15 @@ export function ModeLobbyModal({
                 />
               </label>
 
-              <button
+              <motion.button
+                whileTap={{ scale: 0.97 }}
                 type="button"
                 className="btn-primary full-width"
                 disabled={onlineBusy}
                 onClick={onCreateRoom}
               >
-                {onlineBusy ? 'Creating...' : 'Create Room'}
-              </button>
+                {onlineBusy ? 'Creating room...' : 'Create Private Room'}
+              </motion.button>
 
               <div className="join-row">
                 <input
@@ -288,14 +362,15 @@ export function ModeLobbyModal({
                   onChange={(e) => onRoomCodeChange(e.target.value.toUpperCase())}
                   placeholder="ROOM CODE"
                 />
-                <button
+                <motion.button
+                  whileTap={{ scale: 0.96 }}
                   type="button"
                   className="btn-secondary"
                   disabled={onlineBusy}
                   onClick={() => onJoinRoom()}
                 >
                   Join
-                </button>
+                </motion.button>
               </div>
 
               {onlineError && <p className="error-text">{onlineError}</p>}
@@ -308,7 +383,7 @@ export function ModeLobbyModal({
                   </button>
                 </div>
                 {waitingRooms.length === 0 ? (
-                  <p className="muted small">No rooms waiting. Create one to invite a friend!</p>
+                  <p className="muted small">No rooms waiting right now. Create one to invite a friend!</p>
                 ) : (
                   waitingRooms.map((r) => (
                     <div key={r.id} className="lobby-item">
@@ -345,10 +420,10 @@ export function ModeLobbyModal({
               </div>
               <p className="status-pill">
                 {activeRoom.status === 'waiting'
-                  ? `Waiting for opponent to join code ${activeRoom.code}...`
+                  ? `Waiting for rival to join code ${activeRoom.code}...`
                   : activeRoom.status === 'playing'
-                    ? `Match live: ${activeRoom.host_name} (Green) vs ${activeRoom.guest_name || 'Red'}`
-                    : `Finished · ${activeRoom.winner === 'green' ? 'Green' : 'Red'} wins!`}
+                    ? `Live: ${activeRoom.host_name} (Mint) vs ${activeRoom.guest_name || 'Coral'}`
+                    : `Finished · ${activeRoom.winner === 'green' ? 'Mint' : 'Coral'} wins!`}
               </p>
               {onlineError && <p className="error-text">{onlineError}</p>}
               <div className="room-actions">
@@ -358,7 +433,7 @@ export function ModeLobbyModal({
                   </button>
                 )}
                 <button type="button" className="btn-secondary" onClick={onLeaveRoom}>
-                  Leave Room
+                  Leave
                 </button>
                 <button type="button" className="btn-secondary" onClick={onClose}>
                   Back to Board
@@ -366,7 +441,7 @@ export function ModeLobbyModal({
               </div>
             </div>
           )}
-        </div>
+        </motion.div>
       )}
     </ModalShell>
   );
@@ -374,21 +449,52 @@ export function ModeLobbyModal({
 
 export function RulesModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
-    <ModalShell open={open} title="How to Play BLOCADE" onClose={onClose}>
-      <ul className="rules-list">
-        <li>
-          <strong>Objective:</strong> Race to the opposite tinted row first (<strong>Green</strong> → Top Row 1, <strong>Red</strong> → Bottom Row 9).
-        </li>
-        <li>
-          <strong>Move Pawn:</strong> Tap a highlighted square to step 1 tile orthogonally, or <strong>jump over</strong> an adjacent rival pawn (diagonal side-step if blocked behind).
-        </li>
-        <li>
-          <strong>Place Wall (10 each):</strong> Tap any groove (or select <strong>H-Wall / V-Wall</strong> below the board) to block 2 cells.
-        </li>
-        <li>
-          <strong>Fair Play (!):</strong> You cannot place a wall that cuts off a player&apos;s last remaining path to their goal row.
-        </li>
-      </ul>
+    <ModalShell
+      open={open}
+      title="How to Play BLOCADE"
+      subtitle="Learn the three core tactics in 10 seconds"
+      onClose={onClose}
+    >
+      <div className="visual-rules-list">
+        <div className="visual-rule-card">
+          <RulesDiagram kind="goal" />
+          <div>
+            <strong>1. Race Across the Board</strong>
+            <p>
+              Guide your pastel pawn to the opposite tinted row first — <strong>Mint</strong> races to the top,{' '}
+              <strong>Coral</strong> races to the bottom.
+            </p>
+          </div>
+        </div>
+        <div className="visual-rule-card">
+          <RulesDiagram kind="wall" />
+          <div>
+            <strong>2. Carve Clever Mazes (10 Walls)</strong>
+            <p>
+              On your turn, either move 1 step or drop a 2-cell wooden wall in any groove. You must always leave
+              at least one open path to the goal.
+            </p>
+          </div>
+        </div>
+        <div className="visual-rule-card">
+          <RulesDiagram kind="jump" />
+          <div>
+            <strong>3. Leap & Side-Step</strong>
+            <p>
+              Face-to-face with your rival? Hop straight over them! If a wall blocks behind them, you can
+              side-step diagonally around them.
+            </p>
+          </div>
+        </div>
+      </div>
+      <motion.button
+        whileTap={{ scale: 0.97 }}
+        type="button"
+        className="btn-primary full-width"
+        onClick={onClose}
+      >
+        Got It, Let&apos;s Play
+      </motion.button>
     </ModalShell>
   );
 }

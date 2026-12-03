@@ -831,10 +831,10 @@ function pickFastShortestPawnMove(
 }
 
 export const antigravityAgent: BlocadeAgent = {
-  id: 'antigravity',
-  name: 'Antigravity',
-  tagline: 'Grandmaster Iterative Alpha-Beta',
-  author: 'Gemini',
+  id: 'tactician',
+  name: 'Tactician',
+  tagline: 'Fast tactical Alpha-Beta',
+  author: 'Pro',
 
   chooseMove(state: GameState, player: Player, ctx: AgentContext): AgentMoveResult {
     const start = performance.now();

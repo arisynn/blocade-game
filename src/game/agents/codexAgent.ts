@@ -4,10 +4,10 @@ import { chooseSearchedAction } from './codexSearch.js';
 import type { AgentContext, AgentMoveResult, BlocadeAgent } from './types.js';
 
 export const codexAgent: BlocadeAgent = {
-  id: 'codex',
-  name: 'Codex',
-  tagline: 'Endgame Solver + Alpha-Beta',
-  author: 'OpenAI Codex',
+  id: 'grandmaster',
+  name: 'Grandmaster',
+  tagline: 'Deep search & exact endgame solver',
+  author: 'Master',
 
   chooseMove(state: GameState, player: Player, ctx: AgentContext): AgentMoveResult {
     const start = performance.now();

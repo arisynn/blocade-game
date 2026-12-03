@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Board, type InputTool } from './components/Board.js';
 import {
+  BlocadeEmblem,
+  BotAvatar,
   IconArena,
   IconChevronDown,
   IconHelp,
@@ -49,22 +52,40 @@ import {
 
 function WallPips({ count, color }: { count: number; color: Player }) {
   return (
-    <div className="wall-bars" aria-label={`${count} walls remaining`}>
-      {Array.from({ length: WALLS_PER_PLAYER }, (_, i) => (
-        <span
-          key={i}
-          className={`wall-bar ${i < count ? `wall-bar-${color}` : 'wall-bar-used'}`}
-        />
-      ))}
+    <div className="wall-meter" aria-label={`${count} walls remaining`}>
+      <div className="wall-bars">
+        {Array.from({ length: WALLS_PER_PLAYER }, (_, i) => {
+          const active = i < count;
+          return (
+            <motion.span
+              key={i}
+              initial={false}
+              animate={{
+                scaleY: active ? 1 : 0.45,
+                opacity: active ? 1 : 0.3,
+              }}
+              transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+              className={`wall-bar ${active ? `wall-bar-${color}` : 'wall-bar-used'}`}
+            />
+          );
+        })}
+      </div>
+      <span className={`wall-count-badge wall-count-${color}`}>{count}</span>
     </div>
   );
 }
 
+function resolveAvatarVariant(id: string): 'tactician' | 'grandmaster' | 'casual' {
+  if (id === 'grandmaster') return 'grandmaster';
+  if (id === 'casual') return 'casual';
+  return 'tactician';
+}
+
 export function App() {
   const [mode, setMode] = useState<GameMode>('ai');
-  const [selectedAgentId, setSelectedAgentId] = useState('antigravity');
-  const [arenaGreenId, setArenaGreenId] = useState('antigravity');
-  const [arenaRedId, setArenaRedId] = useState('codex');
+  const [selectedAgentId, setSelectedAgentId] = useState('tactician');
+  const [arenaGreenId, setArenaGreenId] = useState('tactician');
+  const [arenaRedId, setArenaRedId] = useState('grandmaster');
   const [arenaSpeedMs, setArenaSpeedMs] = useState(450);
   const [arenaPaused, setArenaPaused] = useState(false);
 
@@ -427,21 +448,62 @@ export function App() {
               : `Watching · ${activeRoom.code}`
             : 'Online Lobby';
 
+  const redDisplayName =
+    mode === 'ai'
+      ? selectedAgent.name
+      : mode === 'arena'
+        ? arenaRedAgent.name
+        : mode === 'online'
+          ? activeRoom?.guest_name || 'Waiting Rival...'
+          : 'Coral Player';
+
+  const greenDisplayName =
+    mode === 'ai'
+      ? 'You'
+      : mode === 'arena'
+        ? arenaGreenAgent.name
+        : mode === 'online'
+          ? activeRoom?.host_name || 'Mint'
+          : 'Mint Player';
+
+  const redAvatarVariant =
+    mode === 'ai'
+      ? resolveAvatarVariant(selectedAgent.id)
+      : mode === 'arena'
+        ? resolveAvatarVariant(arenaRedAgent.id)
+        : 'rival';
+
+  const greenAvatarVariant =
+    mode === 'arena' ? resolveAvatarVariant(arenaGreenAgent.id) : 'human';
+
+  const dockTools: { id: InputTool; label: string; title: string; icon: ReactNode }[] = [
+    { id: 'auto', label: 'Smart', title: 'Tap tiles to move or grooves to place walls', icon: <IconSmart /> },
+    { id: 'move', label: 'Move', title: 'Move pawn only', icon: <IconMovePawn /> },
+    { id: 'wall-h', label: 'H-Wall', title: 'Place horizontal wall', icon: <IconWallH /> },
+    { id: 'wall-v', label: 'V-Wall', title: 'Place vertical wall', icon: <IconWallV /> },
+  ];
+
   return (
     <div className="game-viewport">
       <div className="ambient-backdrop" aria-hidden="true">
         <div className="ambient-orb orb-green" />
         <div className="ambient-orb orb-red" />
+        <div className="ambient-orb orb-lavender" />
       </div>
 
-      {/* Slim Top Arcade Bar */}
+      {/* Top Pastel Header Bar */}
       <header className="slim-header">
         <div className="header-left">
-          <div className="brand-mark">
-            <span className="mini-pawn mini-green" />
-            <span className="mini-pawn mini-red" />
-          </div>
-          <button
+          <motion.div
+            whileHover={{ rotate: -4, scale: 1.04 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 22 }}
+            className="brand-mark"
+          >
+            <BlocadeEmblem size={36} />
+          </motion.div>
+          <motion.button
+            whileHover={{ y: -1 }}
+            whileTap={{ scale: 0.96 }}
             type="button"
             className="mode-pill-btn"
             onClick={() => setLobbyModalOpen(true)}
@@ -450,23 +512,27 @@ export function App() {
             <span className="pill-dot" />
             <span>{modeBadgeLabel}</span>
             <IconChevronDown />
-          </button>
+          </motion.button>
         </div>
 
         <div className="header-right">
-          <button
+          <motion.button
+            whileHover={{ y: -1 }}
+            whileTap={{ scale: 0.95 }}
             type="button"
-            className="header-chip-btn"
+            className={`header-chip-btn ${mode === 'arena' ? 'header-chip-active' : ''}`}
             onClick={() => {
               setMode('arena');
               setLobbyModalOpen(true);
             }}
-            title="Agent vs Agent Arena"
+            title="Bot vs Bot Arena"
           >
-            <IconArena size={14} />
+            <IconArena size={15} />
             <span>Arena</span>
-          </button>
-          <button
+          </motion.button>
+          <motion.button
+            whileHover={{ y: -1 }}
+            whileTap={{ scale: 0.93 }}
             type="button"
             className="icon-btn"
             onClick={() => setRulesModalOpen(true)}
@@ -474,8 +540,10 @@ export function App() {
             aria-label="How to play"
           >
             <IconHelp />
-          </button>
-          <button
+          </motion.button>
+          <motion.button
+            whileHover={{ y: -1 }}
+            whileTap={{ scale: 0.93 }}
             type="button"
             className="icon-btn"
             onClick={toggleMute}
@@ -483,28 +551,23 @@ export function App() {
             aria-label={muted ? 'Unmute' : 'Mute'}
           >
             <IconVolume muted={muted} />
-          </button>
+          </motion.button>
         </div>
       </header>
 
       {/* Center Single-Screen Game Stage */}
       <main className="stage-center">
-        {/* Rival / Top Fighter HUD Strip */}
-        <div className={`fighter-strip ${gameState.turn === 'red' && !gameState.winner ? 'strip-active-red' : ''}`}>
+        {/* Rival / Top Fighter HUD Card */}
+        <motion.div
+          layout
+          className={`fighter-strip ${gameState.turn === 'red' && !gameState.winner ? 'strip-active-red' : ''}`}
+        >
           <div className="fighter-meta">
-            <span className="dot dot-red" />
+            <BotAvatar variant={redAvatarVariant} color="red" size={32} />
             <div className="fighter-text-col">
               <div className="fighter-name-row">
-                <span className="fighter-name">
-                  {mode === 'ai'
-                    ? selectedAgent.name
-                    : mode === 'arena'
-                      ? arenaRedAgent.name
-                      : mode === 'online'
-                        ? activeRoom?.guest_name || 'Waiting Rival...'
-                        : 'Red Player'}
-                </span>
-                <span className="step-pill">{redDist} steps</span>
+                <span className="fighter-name">{redDisplayName}</span>
+                <span className="step-pill step-pill-red">{redDist} steps</span>
               </div>
               {agentNotes.red && (mode === 'ai' || mode === 'arena') && (
                 <div className="agent-thought-line">{agentNotes.red}</div>
@@ -512,7 +575,7 @@ export function App() {
             </div>
           </div>
           <WallPips count={gameState.wallsLeft.red} color="red" />
-        </div>
+        </motion.div>
 
         <Board
           state={gameState}
@@ -521,6 +584,8 @@ export function App() {
           localPlayerLabel={
             mode === 'online' ? (myOnlineColor ?? undefined) : mode === 'ai' ? 'green' : undefined
           }
+          greenName={greenDisplayName}
+          redName={redDisplayName}
           inputTool={inputTool}
           invalidAlert={invalidAlert}
           greenDist={greenDist}
@@ -531,22 +596,17 @@ export function App() {
           onOpenModes={() => setLobbyModalOpen(true)}
         />
 
-        {/* Bottom Fighter HUD Strip */}
-        <div className={`fighter-strip ${gameState.turn === 'green' && !gameState.winner ? 'strip-active-green' : ''}`}>
+        {/* Bottom Fighter HUD Card */}
+        <motion.div
+          layout
+          className={`fighter-strip ${gameState.turn === 'green' && !gameState.winner ? 'strip-active-green' : ''}`}
+        >
           <div className="fighter-meta">
-            <span className="dot dot-green" />
+            <BotAvatar variant={greenAvatarVariant} color="green" size={32} />
             <div className="fighter-text-col">
               <div className="fighter-name-row">
-                <span className="fighter-name">
-                  {mode === 'ai'
-                    ? 'You (Green)'
-                    : mode === 'arena'
-                      ? arenaGreenAgent.name
-                      : mode === 'online'
-                        ? activeRoom?.host_name || 'Green'
-                        : 'Green Player'}
-                </span>
-                <span className="step-pill">{greenDist} steps</span>
+                <span className="fighter-name">{greenDisplayName}</span>
+                <span className="step-pill step-pill-green">{greenDist} steps</span>
               </div>
               {agentNotes.green && mode === 'arena' && (
                 <div className="agent-thought-line hit">{agentNotes.green}</div>
@@ -554,31 +614,34 @@ export function App() {
             </div>
           </div>
           <WallPips count={gameState.wallsLeft.green} color="green" />
-        </div>
+        </motion.div>
       </main>
 
-      {/* Bottom Compact Action Dock */}
+      {/* Bottom Pastel Action Dock */}
       <footer className="bottom-dock">
         {mode === 'arena' ? (
           <>
             <div className="arena-dock-status">
-              <button
+              <motion.button
+                whileTap={{ scale: 0.95 }}
                 type="button"
                 className="dock-util-btn"
                 onClick={() => setArenaPaused((p) => !p)}
               >
                 {arenaPaused ? <IconPlay /> : <IconPause />}
                 <span>{arenaPaused ? 'Resume' : 'Pause'}</span>
-              </button>
-              <button
+              </motion.button>
+              <motion.button
+                whileTap={{ scale: 0.95 }}
                 type="button"
                 className="dock-util-btn"
                 onClick={() => setArenaSpeedMs((s) => (s >= 400 ? 160 : 450))}
               >
-                {arenaSpeedMs < 400 ? 'Speed: Turbo' : 'Speed: Normal'}
-              </button>
+                {arenaSpeedMs < 400 ? 'Speed: Turbo' : 'Speed: Smooth'}
+              </motion.button>
             </div>
-            <button
+            <motion.button
+              whileTap={{ scale: 0.93 }}
               type="button"
               className="dock-util-icon"
               onClick={handleResetLocal}
@@ -586,63 +649,62 @@ export function App() {
               aria-label="Restart Arena"
             >
               <IconReset />
-            </button>
+            </motion.button>
           </>
         ) : (
           <>
             <div className="dock-segmented" role="group" aria-label="Action mode">
-              <button
-                type="button"
-                className={`dock-btn ${inputTool === 'auto' ? 'active' : ''}`}
-                onClick={() => setInputTool('auto')}
-                title="Smart tap: tap tiles to move or grooves to place walls"
-              >
-                <IconSmart />
-                <span>Auto</span>
-              </button>
-              <button
-                type="button"
-                className={`dock-btn ${inputTool === 'move' ? 'active' : ''}`}
-                onClick={() => setInputTool('move')}
-                title="Move pawn only"
-              >
-                <IconMovePawn />
-                <span>Move</span>
-              </button>
-              <button
-                type="button"
-                className={`dock-btn ${inputTool === 'wall-h' ? 'active' : ''}`}
-                onClick={() => setInputTool('wall-h')}
-                title="Place horizontal blockade"
-              >
-                <IconWallH />
-                <span>H-Wall</span>
-              </button>
-              <button
-                type="button"
-                className={`dock-btn ${inputTool === 'wall-v' ? 'active' : ''}`}
-                onClick={() => setInputTool('wall-v')}
-                title="Place vertical blockade"
-              >
-                <IconWallV />
-                <span>V-Wall</span>
-              </button>
+              {dockTools.map((tool) => {
+                const isActive = inputTool === tool.id;
+                return (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    className={`dock-btn ${isActive ? 'active' : ''}`}
+                    onClick={() => setInputTool(tool.id)}
+                    title={tool.title}
+                  >
+                    {isActive && (
+                      <motion.span
+                        layoutId="dock-active-pill"
+                        className="dock-active-pill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 30 }}
+                      />
+                    )}
+                    <span className="dock-btn-inner">
+                      {tool.icon}
+                      <span>{tool.label}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             <div className="dock-utility">
               {mode === 'online' ? (
                 activeRoom ? (
-                  <button type="button" className="dock-util-btn" onClick={handleCopyInvite}>
+                  <motion.button
+                    whileTap={{ scale: 0.95 }}
+                    type="button"
+                    className="dock-util-btn"
+                    onClick={handleCopyInvite}
+                  >
                     {copiedCode ? 'Copied' : activeRoom.code}
-                  </button>
+                  </motion.button>
                 ) : (
-                  <button type="button" className="btn-primary dock-util-btn" onClick={() => setLobbyModalOpen(true)}>
+                  <motion.button
+                    whileTap={{ scale: 0.95 }}
+                    type="button"
+                    className="btn-primary dock-util-btn"
+                    onClick={() => setLobbyModalOpen(true)}
+                  >
                     Lobby
-                  </button>
+                  </motion.button>
                 )
               ) : (
                 <>
-                  <button
+                  <motion.button
+                    whileTap={{ scale: 0.92 }}
                     type="button"
                     className="dock-util-icon"
                     onClick={handleUndo}
@@ -651,8 +713,9 @@ export function App() {
                     aria-label="Undo"
                   >
                     <IconUndo />
-                  </button>
-                  <button
+                  </motion.button>
+                  <motion.button
+                    whileTap={{ scale: 0.92 }}
                     type="button"
                     className="dock-util-icon"
                     onClick={handleResetLocal}
@@ -660,7 +723,7 @@ export function App() {
                     aria-label="Reset match"
                   >
                     <IconReset />
-                  </button>
+                  </motion.button>
                 </>
               )}
             </div>

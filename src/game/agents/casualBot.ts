@@ -11,9 +11,9 @@ import type { AgentContext, AgentMoveResult, BlocadeAgent } from './types.js';
 
 export const casualBot: BlocadeAgent = {
   id: 'casual',
-  name: 'Casual Bot',
+  name: 'Casual',
   tagline: 'Friendly warm-up opponent',
-  author: 'Built-in',
+  author: 'Easy',
 
   chooseMove(state: GameState, player: Player, _ctx: AgentContext): AgentMoveResult {
     const start = performance.now();
