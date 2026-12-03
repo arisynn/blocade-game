@@ -6,8 +6,8 @@ import {
   precomputeSpeculativeCache,
   updateAgentProfile,
   boardKey,
-} from '../.tmp-agent/src/game/agentBrain.js';
-import { applyAction, getOpponent } from '../.tmp-agent/src/game/engine.js';
+} from '../.tmp-agent/agentBrain.js';
+import { applyAction, getOpponent } from '../.tmp-agent/engine.js';
 
 function loadEnv() {
   const envPath = new URL('../.env.local', import.meta.url);

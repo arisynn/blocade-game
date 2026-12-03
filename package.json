@@ -8,7 +8,7 @@
     "build": "node ./node_modules/typescript/bin/tsc -b && node ./node_modules/vite/bin/vite.js build",
     "preview": "node ./node_modules/vite/bin/vite.js preview",
     "test": "node ./node_modules/typescript/bin/tsc --outDir .tmp-test --module nodenext --moduleResolution nodenext --target es2022 --skipLibCheck tests/engine.test.ts && node --test .tmp-test/tests/engine.test.js",
-    "agent": "node ./node_modules/typescript/bin/tsc --outDir .tmp-agent --module nodenext --moduleResolution nodenext --target es2022 --skipLibCheck src/game/agentBrain.ts && node agent/blocade-agent.mjs"
+    "agent": "node ./node_modules/typescript/bin/tsc --rootDir src/game --outDir .tmp-agent --module nodenext --moduleResolution nodenext --target es2022 --skipLibCheck src/game/agentBrain.ts && node agent/blocade-agent.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.49.4",
