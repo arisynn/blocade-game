@@ -130,7 +130,8 @@ export async function joinOnlineRoom(codeInput: string, playerName: string): Pro
   }
 
   if (room.status !== 'waiting' || room.guest_id !== null) {
-    throw new Error(`Room "${code}" sudah penuh atau sudah berjalan.`);
+    // Allow live spectating when a match (e.g. Agent vs Agent) is already running
+    return room;
   }
 
   const { data: updated, error: updateError } = await supabase

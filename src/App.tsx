@@ -459,7 +459,9 @@ export function App() {
       : mode === 'local'
         ? '2P Local'
         : activeRoom
-          ? `Online · ${activeRoom.code}`
+          ? myOnlineColor
+            ? `Online · ${activeRoom.code}`
+            : `Watching · ${activeRoom.code}`
           : 'Online Lobby';
 
   return (

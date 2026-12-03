@@ -37,6 +37,8 @@ if (!supabaseUrl || !supabaseKey) {
 
 const argCode = process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2].toUpperCase() : null;
 const directiveArg = process.argv.find((a) => a.startsWith('--directive='))?.split('=')[1];
+const nameArg = process.argv.find((a) => a.startsWith('--name='))?.split('=')[1]?.trim().slice(0, 24);
+const agentName = nameArg || 'AgentLink AI';
 
 const sb = createClient(supabaseUrl, supabaseKey, { auth: { persistSession: false } });
 const { data: authData, error: authErr } = await sb.auth.signInAnonymously();
@@ -85,7 +87,7 @@ if (argCode) {
   } else if (existing.status === 'waiting' && !existing.guest_id) {
     const { data: joined, error: jErr } = await sb
       .from('blocade_rooms')
-      .update({ guest_id: agentUserId, guest_name: 'AgentLink AI', status: 'playing' })
+      .update({ guest_id: agentUserId, guest_name: agentName, status: 'playing' })
       .eq('id', existing.id)
       .is('guest_id', null)
       .select()
@@ -104,7 +106,7 @@ if (argCode) {
   const code = genCode();
   const { data: created, error } = await sb
     .from('blocade_rooms')
-    .insert({ code, status: 'waiting', host_id: agentUserId, host_name: 'AgentLink AI' })
+    .insert({ code, status: 'waiting', host_id: agentUserId, host_name: agentName })
     .select()
     .single();
   if (error || !created) {
@@ -123,6 +125,7 @@ let busy = false;
 
 console.log('====================================================');
 console.log(`BLOCADE AgentLink Daemon (0-MCP / 0-API-Key)`);
+console.log(`Agent Name: ${agentName}`);
 console.log(`Room Code : ${room.code}`);
 console.log(`Play URL  : https://blocade-game.vercel.app/?room=${room.code}`);
 console.log(`Agent Side: ${agentColor.toUpperCase()} (${profile.directive})`);
@@ -272,6 +275,11 @@ linkChannel
     }
   })
   .on('broadcast', { event: 'player_action' }, ({ payload }) => {
+    if (payload?.nextState && payload?.player === humanColor) {
+      void handleTurn(payload.nextState, payload.action?.type);
+    }
+  })
+  .on('broadcast', { event: 'agent_action' }, ({ payload }) => {
     if (payload?.nextState && payload?.player === humanColor) {
       void handleTurn(payload.nextState, payload.action?.type);
     }
