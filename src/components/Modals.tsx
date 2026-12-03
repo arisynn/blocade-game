@@ -3,6 +3,13 @@ import { useState, type ReactNode } from 'react';
 import type { AIDifficulty, GameMode } from '../game/types.ts';
 import type { BlocadeRoomRow } from '../lib/supabase.ts';
 
+import {
+  IconBot,
+  IconClose,
+  IconGlobe,
+  IconLocal2P,
+} from './Icons.tsx';
+
 interface ModalShellProps {
   open: boolean;
   title: string;
@@ -36,7 +43,7 @@ export function ModalShell({ open, title, onClose, children }: ModalShellProps) 
             <div className="modal-header">
               <h3>{title}</h3>
               <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
-                ✕
+                <IconClose />
               </button>
             </div>
             <div className="modal-body">{children}</div>
@@ -110,7 +117,7 @@ export function ModeLobbyModal({
               onClose();
             }}
           >
-            <span className="mode-icon">🤖</span>
+            <span className="mode-icon"><IconBot /></span>
             <strong>Vs Bot AI</strong>
             <span>Built-in smart solver</span>
           </button>
@@ -122,7 +129,7 @@ export function ModeLobbyModal({
               onClose();
             }}
           >
-            <span className="mode-icon">⚔️</span>
+            <span className="mode-icon"><IconLocal2P /></span>
             <strong>2P Local</strong>
             <span>Pass & play on 1 screen</span>
           </button>
@@ -131,7 +138,7 @@ export function ModeLobbyModal({
             className={`mode-card ${mode === 'online' ? 'active' : ''}`}
             onClick={() => onSelectMode('online')}
           >
-            <span className="mode-icon">🌐</span>
+            <span className="mode-icon"><IconGlobe /></span>
             <strong>Online / AI MCP</strong>
             <span>Supabase Realtime room</span>
           </button>

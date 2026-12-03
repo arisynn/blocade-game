@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Board, type InputTool } from './components/Board.tsx';
+import {
+  IconChevronDown,
+  IconCpuChip,
+  IconHelp,
+  IconMovePawn,
+  IconReset,
+  IconSmart,
+  IconUndo,
+  IconVolume,
+  IconWallH,
+  IconWallV,
+} from './components/Icons.tsx';
 import { McpModal, ModeLobbyModal, RulesModal } from './components/Modals.tsx';
 import { chooseAIMove } from './game/ai.ts';
 import {
@@ -365,7 +377,7 @@ export function App() {
           >
             <span className="pill-dot" />
             <span>{modeBadgeLabel}</span>
-            <span className="chevron">▾</span>
+            <IconChevronDown />
           </button>
         </div>
 
@@ -376,6 +388,7 @@ export function App() {
             onClick={() => setMcpModalOpen(true)}
             title="Connect an AI agent via MCP to play together"
           >
+            <IconCpuChip />
             <span>AI MCP</span>
           </button>
           <button
@@ -385,7 +398,7 @@ export function App() {
             title="How to play"
             aria-label="How to play"
           >
-            ?
+            <IconHelp />
           </button>
           <button
             type="button"
@@ -394,7 +407,7 @@ export function App() {
             title={muted ? 'Unmute' : 'Mute'}
             aria-label={muted ? 'Unmute' : 'Mute'}
           >
-            {muted ? '🔇' : '🔊'}
+            <IconVolume muted={muted} />
           </button>
         </div>
       </header>
@@ -453,62 +466,76 @@ export function App() {
 
       {/* Bottom Compact Action Dock */}
       <footer className="bottom-dock">
-        <div className="tool-group" role="group" aria-label="Placement tool">
+        <div className="dock-segmented" role="group" aria-label="Action mode">
           <button
             type="button"
-            className={`tool-btn ${inputTool === 'auto' ? 'active' : ''}`}
+            className={`dock-btn ${inputTool === 'auto' ? 'active' : ''}`}
             onClick={() => setInputTool('auto')}
+            title="Smart tap: tap tiles to move or grooves to place walls"
           >
-            Smart
+            <IconSmart />
+            <span>Auto</span>
           </button>
           <button
             type="button"
-            className={`tool-btn ${inputTool === 'move' ? 'active' : ''}`}
+            className={`dock-btn ${inputTool === 'move' ? 'active' : ''}`}
             onClick={() => setInputTool('move')}
+            title="Move pawn only"
           >
-            Move
+            <IconMovePawn />
+            <span>Move</span>
           </button>
           <button
             type="button"
-            className={`tool-btn ${inputTool === 'wall-h' ? 'active' : ''}`}
+            className={`dock-btn ${inputTool === 'wall-h' ? 'active' : ''}`}
             onClick={() => setInputTool('wall-h')}
+            title="Place horizontal blockade"
           >
-            ━ Wall
+            <IconWallH />
+            <span>H-Wall</span>
           </button>
           <button
             type="button"
-            className={`tool-btn ${inputTool === 'wall-v' ? 'active' : ''}`}
+            className={`dock-btn ${inputTool === 'wall-v' ? 'active' : ''}`}
             onClick={() => setInputTool('wall-v')}
+            title="Place vertical blockade"
           >
-            ┃ Wall
+            <IconWallV />
+            <span>V-Wall</span>
           </button>
         </div>
 
-        <div className="action-group">
+        <div className="dock-utility">
           {mode === 'online' ? (
-            <>
-              {activeRoom ? (
-                <button type="button" className="btn-secondary" onClick={handleCopyInvite}>
-                  {copiedCode ? 'Copied!' : `Invite ${activeRoom.code}`}
-                </button>
-              ) : (
-                <button type="button" className="btn-primary" onClick={() => setLobbyModalOpen(true)}>
-                  Lobby
-                </button>
-              )}
-            </>
+            activeRoom ? (
+              <button type="button" className="dock-util-btn" onClick={handleCopyInvite}>
+                {copiedCode ? 'Copied' : activeRoom.code}
+              </button>
+            ) : (
+              <button type="button" className="btn-primary dock-util-btn" onClick={() => setLobbyModalOpen(true)}>
+                Lobby
+              </button>
+            )
           ) : (
             <>
               <button
                 type="button"
-                className="btn-secondary"
+                className="dock-util-icon"
                 onClick={handleUndo}
                 disabled={history.length <= 1}
+                title="Undo"
+                aria-label="Undo"
               >
-                Undo
+                <IconUndo />
               </button>
-              <button type="button" className="btn-secondary" onClick={handleResetLocal}>
-                Reset
+              <button
+                type="button"
+                className="dock-util-icon"
+                onClick={handleResetLocal}
+                title="Reset match"
+                aria-label="Reset match"
+              >
+                <IconReset />
               </button>
             </>
           )}
