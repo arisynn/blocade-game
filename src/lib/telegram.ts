@@ -10,6 +10,7 @@ export interface TelegramBootInfo {
   user: TelegramUserProfile | null;
   startRoomCode: string | null;
   openLeaderboardOnBoot: boolean;
+  startArenaOnBoot: boolean;
 }
 
 interface TelegramWebAppInstance {
@@ -105,11 +106,19 @@ export function initTelegramMiniApp(): TelegramBootInfo {
     }
   }
 
+  const startParamRaw = (
+    tg?.initDataUnsafe?.start_param ||
+    params.get('tgWebAppStartParam') ||
+    ''
+  ).trim().toLowerCase();
+
   return {
     isTelegram: Boolean(tg),
     user,
     startRoomCode,
-    openLeaderboardOnBoot: params.get('tab') === 'leaderboard',
+    openLeaderboardOnBoot:
+      params.get('tab') === 'leaderboard' || startParamRaw === 'leaderboard',
+    startArenaOnBoot: params.get('mode') === 'arena' || startParamRaw === 'arena',
   };
 }
 

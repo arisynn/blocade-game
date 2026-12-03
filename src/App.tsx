@@ -299,6 +299,10 @@ export function App() {
       setLeaderboardOpen(true);
       void loadLeaderboard();
     }
+    if (boot.startArenaOnBoot && !boot.startRoomCode) {
+      setMode('arena');
+      setArenaPaused(false);
+    }
 
     // Direct-play link (?room=CODE or Telegram ?startapp=room_CODE): auto-join immediately without clicking Join!
     if (boot.startRoomCode && isSupabaseConfigured && !autoJoinedRef.current) {

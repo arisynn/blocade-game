@@ -118,10 +118,57 @@ export async function joinOnlineRoom(codeInput: string, playerName: string): Pro
     .from('blocade_rooms')
     .select('*')
     .eq('code', code)
-    .single();
+    .maybeSingle();
 
-  if (fetchError || !existing) {
-    throw new Error(`Room "${code}" tidak ditemukan.`);
+  if (fetchError) {
+    throw new Error(fetchError.message);
+  }
+
+  // Instant Inline-Card Auto-Create: first player to click an inline duel card creates the room as Host!
+  if (!existing) {
+    const { data: created, error: createError } = await supabase
+      .from('blocade_rooms')
+      .insert({
+        code,
+        status: 'waiting',
+        host_id: userId,
+        host_name: cleanName,
+      })
+      .select()
+      .single();
+
+    if (!createError && created) {
+      return created as BlocadeRoomRow;
+    }
+
+    // Handle exact simultaneous click race: another player just created it, so fetch & join!
+    const { data: raced } = await supabase
+      .from('blocade_rooms')
+      .select('*')
+      .eq('code', code)
+      .single();
+    if (!raced) {
+      throw new Error(createError?.message || `Room "${code}" tidak ditemukan.`);
+    }
+    const racedRoom = raced as BlocadeRoomRow;
+    if (racedRoom.host_id === userId || racedRoom.guest_id === userId || racedRoom.guest_id !== null) {
+      return racedRoom;
+    }
+    const { data: joinedRaced, error: joinRaceErr } = await supabase
+      .from('blocade_rooms')
+      .update({
+        guest_id: userId,
+        guest_name: cleanName,
+        status: 'playing',
+      })
+      .eq('id', racedRoom.id)
+      .is('guest_id', null)
+      .select()
+      .single();
+    if (joinRaceErr || !joinedRaced) {
+      throw new Error(joinRaceErr?.message || 'Gagal bergabung ke room.');
+    }
+    return joinedRaced as BlocadeRoomRow;
   }
 
   const room = existing as BlocadeRoomRow;
