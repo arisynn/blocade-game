@@ -9,6 +9,7 @@ export interface TelegramBootInfo {
   isTelegram: boolean;
   user: TelegramUserProfile | null;
   startRoomCode: string | null;
+  openLeaderboardOnBoot: boolean;
 }
 
 interface TelegramWebAppInstance {
@@ -108,6 +109,7 @@ export function initTelegramMiniApp(): TelegramBootInfo {
     isTelegram: Boolean(tg),
     user,
     startRoomCode,
+    openLeaderboardOnBoot: params.get('tab') === 'leaderboard',
   };
 }
 
@@ -136,7 +138,7 @@ export function buildDirectInviteUrl(code: string): string {
     if (appShortName) {
       return `https://t.me/${botUsername}/${appShortName}?startapp=room_${cleanCode}`;
     }
-    return `https://t.me/${botUsername}?startapp=room_${cleanCode}`;
+    return `https://t.me/${botUsername}?start=room_${cleanCode}`;
   }
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://blocade-game.vercel.app';

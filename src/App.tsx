@@ -295,6 +295,11 @@ export function App() {
         .catch(() => {});
     }
 
+    if (boot.openLeaderboardOnBoot && isSupabaseConfigured) {
+      setLeaderboardOpen(true);
+      void loadLeaderboard();
+    }
+
     // Direct-play link (?room=CODE or Telegram ?startapp=room_CODE): auto-join immediately without clicking Join!
     if (boot.startRoomCode && isSupabaseConfigured && !autoJoinedRef.current) {
       autoJoinedRef.current = true;
