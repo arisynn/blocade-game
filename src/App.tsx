@@ -1,48 +1,39 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Board, type InputTool } from './components/Board.tsx';
+import { Board, type InputTool } from './components/Board.js';
 import {
+  IconArena,
   IconChevronDown,
-  IconCpuChip,
   IconHelp,
   IconMovePawn,
+  IconPause,
+  IconPlay,
   IconReset,
   IconSmart,
   IconUndo,
   IconVolume,
   IconWallH,
   IconWallV,
-} from './components/Icons.tsx';
-import { McpModal, ModeLobbyModal, RulesModal } from './components/Modals.tsx';
-import {
-  boardKey,
-  chooseAdaptiveAgentMove,
-  createAgentProfile,
-  inferLastHumanAction,
-  precomputeSpeculativeCache,
-  recordAgentPosition,
-  updateAgentProfile,
-  type AgentDecision,
-} from './game/agentBrain.ts';
-import { chooseAIMove } from './game/ai.ts';
+} from './components/Icons.js';
+import { ModeLobbyModal, RulesModal } from './components/Modals.js';
+import { getAgentById } from './game/agents/registry.js';
 import {
   applyAction,
   createInitialState,
   getGoalRow,
   getValidPawnMoves,
   shortestPathLength,
-} from './game/engine.ts';
-import { sfx } from './game/sound.ts';
+} from './game/engine.js';
+import { sfx } from './game/sound.js';
 import {
   WALLS_PER_PLAYER,
-  type AIDifficulty,
   type GameAction,
   type GameMode,
   type GameState,
   type Orientation,
   type Player,
+  type Position,
   type Wall,
-} from './game/types.ts';
-import { connectAgentLink, type AgentLinkHandle } from './lib/agentLink.ts';
+} from './game/types.js';
 import {
   createOnlineRoom,
   ensureSignedIn,
@@ -54,7 +45,7 @@ import {
   submitOnlineMove,
   subscribeToRoom,
   type BlocadeRoomRow,
-} from './lib/supabase.ts';
+} from './lib/supabase.js';
 
 function WallPips({ count, color }: { count: number; color: Player }) {
   return (
@@ -71,8 +62,14 @@ function WallPips({ count, color }: { count: number; color: Player }) {
 
 export function App() {
   const [mode, setMode] = useState<GameMode>('ai');
-  const [difficulty, setDifficulty] = useState<AIDifficulty>('tactical');
+  const [selectedAgentId, setSelectedAgentId] = useState('antigravity');
+  const [arenaGreenId, setArenaGreenId] = useState('antigravity');
+  const [arenaRedId, setArenaRedId] = useState('casual');
+  const [arenaSpeedMs, setArenaSpeedMs] = useState(450);
+  const [arenaPaused, setArenaPaused] = useState(false);
+
   const [history, setHistory] = useState<GameState[]>([createInitialState()]);
+  const [moveHistory, setMoveHistory] = useState<GameAction[]>([]);
   const [inputTool, setInputTool] = useState<InputTool>('auto');
   const [muted, setMuted] = useState(false);
   const [invalidAlert, setInvalidAlert] = useState<{
@@ -81,10 +78,10 @@ export function App() {
     orientation: Orientation;
     message: string;
   } | null>(null);
+  const [agentNotes, setAgentNotes] = useState<{ green?: string; red?: string }>({});
 
   // Modals
   const [lobbyModalOpen, setLobbyModalOpen] = useState(false);
-  const [mcpModalOpen, setMcpModalOpen] = useState(false);
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
 
   // Online multiplayer state
@@ -99,14 +96,10 @@ export function App() {
 
   const invalidTimerRef = useRef<number | null>(null);
   const lastSoundMoveRef = useRef(0);
-  const agentLinkRef = useRef<AgentLinkHandle | null>(null);
-  const localProfileRef = useRef(createAgentProfile('adaptive'));
-  const localSpecCacheRef = useRef<Map<string, AgentDecision>>(new Map());
-  const [agentThought, setAgentThought] = useState<{
-    thought: string;
-    speculativeHit: boolean;
-  } | null>(null);
-  const [agentOnline, setAgentOnline] = useState(false);
+  const recentPosRef = useRef<{ green: Position[]; red: Position[] }>({
+    green: [{ r: 8, c: 4 }],
+    red: [{ r: 0, c: 4 }],
+  });
 
   const localState = history[history.length - 1];
   const gameState: GameState = useMemo(() => {
@@ -126,6 +119,7 @@ export function App() {
   const canInteract = useMemo(() => {
     if (gameState.winner) return false;
     if (mode === 'ai') return gameState.turn === 'green';
+    if (mode === 'arena') return false;
     if (mode === 'local') return true;
     if (mode === 'online') {
       return Boolean(
@@ -152,6 +146,10 @@ export function App() {
     [gameState.pawns.red, gameState.walls],
   );
 
+  const selectedAgent = useMemo(() => getAgentById(selectedAgentId), [selectedAgentId]);
+  const arenaGreenAgent = useMemo(() => getAgentById(arenaGreenId), [arenaGreenId]);
+  const arenaRedAgent = useMemo(() => getAgentById(arenaRedId), [arenaRedId]);
+
   const showInvalidWall = useCallback((wall: Omit<Wall, 'owner'>, message: string) => {
     sfx.playInvalid();
     setInvalidAlert({ ...wall, message });
@@ -159,7 +157,7 @@ export function App() {
     invalidTimerRef.current = window.setTimeout(() => setInvalidAlert(null), 1600);
   }, []);
 
-  // Auto-detect ?room=CODE in URL and open lobby/room
+  // Auto-detect ?room=CODE in URL
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('room');
@@ -190,48 +188,9 @@ export function App() {
     };
   }, [mode]);
 
-  // Subscribe to Realtime DB + AgentLink Broadcast on active online room
+  // Subscribe to Realtime DB updates on active online room
   useEffect(() => {
-    if (mode !== 'online' || !activeRoom) {
-      setAgentOnline(false);
-      return;
-    }
-
-    const link = connectAgentLink(activeRoom.code, {
-      onAgentOnline(online) {
-        setAgentOnline(online);
-      },
-      onAgentThought(pkt) {
-        setAgentThought({ thought: pkt.thought, speculativeHit: pkt.speculativeHit });
-      },
-      onAgentAction(pkt) {
-        setAgentOnline(true);
-        setAgentThought({ thought: pkt.thought, speculativeHit: pkt.speculativeHit });
-        setActiveRoom((prev) => {
-          if (!prev || pkt.nextState.moveCount <= prev.move_count) return prev;
-          lastSoundMoveRef.current = pkt.nextState.moveCount;
-          if (pkt.nextState.winner) sfx.playWin();
-          else if (pkt.action.type === 'wall') sfx.playWall();
-          else sfx.playMove();
-          return {
-            ...prev,
-            green_row: pkt.nextState.pawns.green.r,
-            green_col: pkt.nextState.pawns.green.c,
-            red_row: pkt.nextState.pawns.red.r,
-            red_col: pkt.nextState.pawns.red.c,
-            green_walls_left: pkt.nextState.wallsLeft.green,
-            red_walls_left: pkt.nextState.wallsLeft.red,
-            walls: pkt.nextState.walls,
-            turn: pkt.nextState.turn,
-            winner: pkt.nextState.winner,
-            status: pkt.nextState.winner ? 'finished' : 'playing',
-            move_count: pkt.nextState.moveCount,
-          };
-        });
-      },
-    });
-    agentLinkRef.current = link;
-
+    if (mode !== 'online' || !activeRoom) return;
     const channel = subscribeToRoom(activeRoom.id, (updated) => {
       setActiveRoom((prev) => {
         if (prev && updated.move_count < prev.move_count && updated.move_count !== 0) {
@@ -246,55 +205,59 @@ export function App() {
       }
     });
     return () => {
-      link?.close();
-      agentLinkRef.current = null;
       void channel?.unsubscribe();
     };
   }, [mode, activeRoom?.id]);
 
-  // Trigger AI / Adaptive Speculative Agent move when it's Red's turn in AI mode
+  // Built-in Agent turn execution (both Vs Agent mode and Agent Arena AI-vs-AI mode)
   useEffect(() => {
-    if (mode !== 'ai' || localState.winner || localState.turn !== 'red') return;
-    const prev = history.length >= 2 ? history[history.length - 2] : undefined;
-    const lastType = prev ? inferLastHumanAction(prev, localState, 'green') : undefined;
+    if (localState.winner) return;
+    if (mode !== 'ai' && mode !== 'arena') return;
+    if (mode === 'ai' && localState.turn !== 'red') return;
+    if (mode === 'arena' && arenaPaused) return;
 
-    const delay = difficulty === 'tactical' ? 90 : 220;
+    const activePlayer = localState.turn;
+    const agent =
+      mode === 'ai'
+        ? selectedAgent
+        : activePlayer === 'green'
+          ? arenaGreenAgent
+          : arenaRedAgent;
+
+    const delay = mode === 'arena' ? arenaSpeedMs : 140;
     const timer = window.setTimeout(() => {
-      let aiAction: GameAction | null = null;
-      if (difficulty === 'tactical') {
-        localProfileRef.current = updateAgentProfile(
-          localProfileRef.current,
-          localState,
-          'green',
-          lastType,
-        );
-        const cached = localSpecCacheRef.current.get(boardKey(localState));
-        const decision =
-          cached ?? chooseAdaptiveAgentMove(localState, 'red', localProfileRef.current);
-        aiAction = decision.action;
-        setAgentThought({ thought: decision.thought, speculativeHit: decision.speculativeHit });
-      } else {
-        aiAction = chooseAIMove(localState, 'red', difficulty);
-      }
-      if (!aiAction) return;
-      const next = applyAction(localState, aiAction);
+      const result = agent.chooseMove(localState, activePlayer, {
+        recentPositions: recentPosRef.current[activePlayer],
+        moveHistory,
+      });
+      const next = applyAction(localState, result.action);
       if (!next) return;
+
+      recentPosRef.current[activePlayer] = [
+        ...recentPosRef.current[activePlayer],
+        next.pawns[activePlayer],
+      ].slice(-6);
+
       if (next.winner) sfx.playWin();
-      else if (aiAction.type === 'wall') sfx.playWall();
+      else if (result.action.type === 'wall') sfx.playWall();
       else sfx.playMove();
 
-      if (difficulty === 'tactical' && !next.winner) {
-        localProfileRef.current = recordAgentPosition(localProfileRef.current, next.pawns.red);
-        localSpecCacheRef.current = precomputeSpeculativeCache(
-          next,
-          'red',
-          localProfileRef.current,
-        );
-      }
-      setHistory((p) => [...p, next]);
+      setAgentNotes((prev) => ({ ...prev, [activePlayer]: result.note }));
+      setMoveHistory((prev) => [...prev, result.action]);
+      setHistory((prev) => [...prev, next]);
     }, delay);
+
     return () => window.clearTimeout(timer);
-  }, [mode, localState, difficulty, history]);
+  }, [
+    mode,
+    localState,
+    arenaPaused,
+    arenaSpeedMs,
+    selectedAgent,
+    arenaGreenAgent,
+    arenaRedAgent,
+    moveHistory,
+  ]);
 
   async function handleAction(action: GameAction) {
     setInvalidAlert(null);
@@ -310,13 +273,6 @@ export function App() {
       if (activeRoom.turn !== myOnlineColor) return;
       const prevRoom = activeRoom;
       lastSoundMoveRef.current = next.moveCount;
-      // 1. Instant Broadcast straight to AgentLink Daemon (<25ms)
-      agentLinkRef.current?.emitPlayerAction({
-        player: myOnlineColor,
-        action,
-        nextState: next,
-      });
-      // 2. Optimistic UI update
       setActiveRoom({
         ...activeRoom,
         green_row: next.pawns.green.r,
@@ -342,26 +298,32 @@ export function App() {
         setActiveRoom((cur) => (cur && cur.move_count > synced.move_count ? cur : synced));
         setOnlineError(null);
       } catch (err) {
-        // Never overwrite a newer AgentLink state if Broadcast already advanced the match
         setActiveRoom((cur) => (cur && cur.move_count > next.moveCount ? cur : prevRoom));
         setOnlineError(err instanceof Error ? err.message : 'Gagal mengirim langkah.');
       }
       return;
     }
 
+    const activePlayer = gameState.turn;
+    recentPosRef.current[activePlayer] = [
+      ...recentPosRef.current[activePlayer],
+      next.pawns[activePlayer],
+    ].slice(-6);
+    setMoveHistory((prev) => [...prev, action]);
     setHistory((prev) => [...prev, next]);
   }
 
   function handleResetLocal() {
     setHistory([createInitialState()]);
+    setMoveHistory([]);
     setInvalidAlert(null);
-    setAgentThought(null);
-    localSpecCacheRef.current.clear();
-    localProfileRef.current = createAgentProfile('adaptive');
+    setAgentNotes({});
+    setArenaPaused(false);
+    recentPosRef.current = { green: [{ r: 8, c: 4 }], red: [{ r: 0, c: 4 }] };
   }
 
   function handleUndo() {
-    if (mode === 'online') return;
+    if (mode === 'online' || mode === 'arena') return;
     setInvalidAlert(null);
     setHistory((prev) => {
       if (mode === 'ai') {
@@ -369,6 +331,7 @@ export function App() {
       }
       return prev.length > 1 ? prev.slice(0, -1) : prev;
     });
+    setMoveHistory((prev) => (mode === 'ai' ? prev.slice(0, -2) : prev.slice(0, -1)));
   }
 
   async function handleCreateRoom() {
@@ -421,9 +384,7 @@ export function App() {
     try {
       const reset = await resetOnlineMatch(activeRoom);
       lastSoundMoveRef.current = 0;
-      setAgentThought(null);
       setActiveRoom(reset);
-      agentLinkRef.current?.emitRematch();
     } catch (err) {
       setOnlineError(err instanceof Error ? err.message : 'Gagal rematch.');
     } finally {
@@ -455,14 +416,16 @@ export function App() {
 
   const modeBadgeLabel =
     mode === 'ai'
-      ? `Vs Bot (${difficulty === 'tactical' ? 'Hard' : 'Casual'})`
-      : mode === 'local'
-        ? '2P Local'
-        : activeRoom
-          ? myOnlineColor
-            ? `Online · ${activeRoom.code}`
-            : `Watching · ${activeRoom.code}`
-          : 'Online Lobby';
+      ? `Vs ${selectedAgent.name}`
+      : mode === 'arena'
+        ? `${arenaGreenAgent.name} vs ${arenaRedAgent.name}`
+        : mode === 'local'
+          ? '2P Local'
+          : activeRoom
+            ? myOnlineColor
+              ? `Online · ${activeRoom.code}`
+              : `Watching · ${activeRoom.code}`
+            : 'Online Lobby';
 
   return (
     <div className="game-viewport">
@@ -482,7 +445,7 @@ export function App() {
             type="button"
             className="mode-pill-btn"
             onClick={() => setLobbyModalOpen(true)}
-            title="Switch game mode or open online lobby"
+            title="Switch game mode or open AI Arena / Online lobby"
           >
             <span className="pill-dot" />
             <span>{modeBadgeLabel}</span>
@@ -494,11 +457,14 @@ export function App() {
           <button
             type="button"
             className="header-chip-btn"
-            onClick={() => setMcpModalOpen(true)}
-            title="AgentLink Direct Realtime Protocol (0 API Key)"
+            onClick={() => {
+              setMode('arena');
+              setLobbyModalOpen(true);
+            }}
+            title="Agent vs Agent Arena"
           >
-            <IconCpuChip />
-            <span>{agentOnline ? 'AgentLink Live' : 'AgentLink'}</span>
+            <IconArena size={14} />
+            <span>Arena</span>
           </button>
           <button
             type="button"
@@ -523,7 +489,7 @@ export function App() {
 
       {/* Center Single-Screen Game Stage */}
       <main className="stage-center">
-        {/* Rival HUD Strip */}
+        {/* Rival / Top Fighter HUD Strip */}
         <div className={`fighter-strip ${gameState.turn === 'red' && !gameState.winner ? 'strip-active-red' : ''}`}>
           <div className="fighter-meta">
             <span className="dot dot-red" />
@@ -531,18 +497,17 @@ export function App() {
               <div className="fighter-name-row">
                 <span className="fighter-name">
                   {mode === 'ai'
-                    ? `Agent (${difficulty === 'tactical' ? 'Adaptive' : 'Casual'})`
-                    : mode === 'online'
-                      ? activeRoom?.guest_name || 'Waiting Rival...'
-                      : 'Red Player'}
+                    ? selectedAgent.name
+                    : mode === 'arena'
+                      ? arenaRedAgent.name
+                      : mode === 'online'
+                        ? activeRoom?.guest_name || 'Waiting Rival...'
+                        : 'Red Player'}
                 </span>
                 <span className="step-pill">{redDist} steps</span>
               </div>
-              {agentThought && (mode === 'ai' || (mode === 'online' && agentOnline)) && (
-                <div className={`agent-thought-line ${agentThought.speculativeHit ? 'hit' : ''}`}>
-                  {agentThought.speculativeHit ? 'CACHE-HIT · ' : ''}
-                  {agentThought.thought}
-                </div>
+              {agentNotes.red && (mode === 'ai' || mode === 'arena') && (
+                <div className="agent-thought-line">{agentNotes.red}</div>
               )}
             </div>
           </div>
@@ -566,18 +531,27 @@ export function App() {
           onOpenModes={() => setLobbyModalOpen(true)}
         />
 
-        {/* Player HUD Strip */}
+        {/* Bottom Fighter HUD Strip */}
         <div className={`fighter-strip ${gameState.turn === 'green' && !gameState.winner ? 'strip-active-green' : ''}`}>
           <div className="fighter-meta">
             <span className="dot dot-green" />
-            <span className="fighter-name">
-              {mode === 'ai'
-                ? 'You (Green)'
-                : mode === 'online'
-                  ? activeRoom?.host_name || 'Green'
-                  : 'Green Player'}
-            </span>
-            <span className="step-pill">{greenDist} steps</span>
+            <div className="fighter-text-col">
+              <div className="fighter-name-row">
+                <span className="fighter-name">
+                  {mode === 'ai'
+                    ? 'You (Green)'
+                    : mode === 'arena'
+                      ? arenaGreenAgent.name
+                      : mode === 'online'
+                        ? activeRoom?.host_name || 'Green'
+                        : 'Green Player'}
+                </span>
+                <span className="step-pill">{greenDist} steps</span>
+              </div>
+              {agentNotes.green && mode === 'arena' && (
+                <div className="agent-thought-line hit">{agentNotes.green}</div>
+              )}
+            </div>
           </div>
           <WallPips count={gameState.wallsLeft.green} color="green" />
         </div>
@@ -585,80 +559,113 @@ export function App() {
 
       {/* Bottom Compact Action Dock */}
       <footer className="bottom-dock">
-        <div className="dock-segmented" role="group" aria-label="Action mode">
-          <button
-            type="button"
-            className={`dock-btn ${inputTool === 'auto' ? 'active' : ''}`}
-            onClick={() => setInputTool('auto')}
-            title="Smart tap: tap tiles to move or grooves to place walls"
-          >
-            <IconSmart />
-            <span>Auto</span>
-          </button>
-          <button
-            type="button"
-            className={`dock-btn ${inputTool === 'move' ? 'active' : ''}`}
-            onClick={() => setInputTool('move')}
-            title="Move pawn only"
-          >
-            <IconMovePawn />
-            <span>Move</span>
-          </button>
-          <button
-            type="button"
-            className={`dock-btn ${inputTool === 'wall-h' ? 'active' : ''}`}
-            onClick={() => setInputTool('wall-h')}
-            title="Place horizontal blockade"
-          >
-            <IconWallH />
-            <span>H-Wall</span>
-          </button>
-          <button
-            type="button"
-            className={`dock-btn ${inputTool === 'wall-v' ? 'active' : ''}`}
-            onClick={() => setInputTool('wall-v')}
-            title="Place vertical blockade"
-          >
-            <IconWallV />
-            <span>V-Wall</span>
-          </button>
-        </div>
+        {mode === 'arena' ? (
+          <>
+            <div className="arena-dock-status">
+              <button
+                type="button"
+                className="dock-util-btn"
+                onClick={() => setArenaPaused((p) => !p)}
+              >
+                {arenaPaused ? <IconPlay /> : <IconPause />}
+                <span>{arenaPaused ? 'Resume' : 'Pause'}</span>
+              </button>
+              <button
+                type="button"
+                className="dock-util-btn"
+                onClick={() => setArenaSpeedMs((s) => (s >= 400 ? 160 : 450))}
+              >
+                {arenaSpeedMs < 400 ? 'Speed: Turbo' : 'Speed: Normal'}
+              </button>
+            </div>
+            <button
+              type="button"
+              className="dock-util-icon"
+              onClick={handleResetLocal}
+              title="Restart Arena"
+              aria-label="Restart Arena"
+            >
+              <IconReset />
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="dock-segmented" role="group" aria-label="Action mode">
+              <button
+                type="button"
+                className={`dock-btn ${inputTool === 'auto' ? 'active' : ''}`}
+                onClick={() => setInputTool('auto')}
+                title="Smart tap: tap tiles to move or grooves to place walls"
+              >
+                <IconSmart />
+                <span>Auto</span>
+              </button>
+              <button
+                type="button"
+                className={`dock-btn ${inputTool === 'move' ? 'active' : ''}`}
+                onClick={() => setInputTool('move')}
+                title="Move pawn only"
+              >
+                <IconMovePawn />
+                <span>Move</span>
+              </button>
+              <button
+                type="button"
+                className={`dock-btn ${inputTool === 'wall-h' ? 'active' : ''}`}
+                onClick={() => setInputTool('wall-h')}
+                title="Place horizontal blockade"
+              >
+                <IconWallH />
+                <span>H-Wall</span>
+              </button>
+              <button
+                type="button"
+                className={`dock-btn ${inputTool === 'wall-v' ? 'active' : ''}`}
+                onClick={() => setInputTool('wall-v')}
+                title="Place vertical blockade"
+              >
+                <IconWallV />
+                <span>V-Wall</span>
+              </button>
+            </div>
 
-        <div className="dock-utility">
-          {mode === 'online' ? (
-            activeRoom ? (
-              <button type="button" className="dock-util-btn" onClick={handleCopyInvite}>
-                {copiedCode ? 'Copied' : activeRoom.code}
-              </button>
-            ) : (
-              <button type="button" className="btn-primary dock-util-btn" onClick={() => setLobbyModalOpen(true)}>
-                Lobby
-              </button>
-            )
-          ) : (
-            <>
-              <button
-                type="button"
-                className="dock-util-icon"
-                onClick={handleUndo}
-                disabled={history.length <= 1}
-                title="Undo"
-                aria-label="Undo"
-              >
-                <IconUndo />
-              </button>
-              <button
-                type="button"
-                className="dock-util-icon"
-                onClick={handleResetLocal}
-                title="Reset match"
-                aria-label="Reset match"
-              >
-                <IconReset />
-              </button>
-            </>
-          )}
-        </div>
+            <div className="dock-utility">
+              {mode === 'online' ? (
+                activeRoom ? (
+                  <button type="button" className="dock-util-btn" onClick={handleCopyInvite}>
+                    {copiedCode ? 'Copied' : activeRoom.code}
+                  </button>
+                ) : (
+                  <button type="button" className="btn-primary dock-util-btn" onClick={() => setLobbyModalOpen(true)}>
+                    Lobby
+                  </button>
+                )
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="dock-util-icon"
+                    onClick={handleUndo}
+                    disabled={history.length <= 1}
+                    title="Undo"
+                    aria-label="Undo"
+                  >
+                    <IconUndo />
+                  </button>
+                  <button
+                    type="button"
+                    className="dock-util-icon"
+                    onClick={handleResetLocal}
+                    title="Reset match"
+                    aria-label="Reset match"
+                  >
+                    <IconReset />
+                  </button>
+                </>
+              )}
+            </div>
+          </>
+        )}
       </footer>
 
       {/* Popup Modals */}
@@ -666,12 +673,24 @@ export function App() {
         open={lobbyModalOpen}
         onClose={() => setLobbyModalOpen(false)}
         mode={mode}
-        difficulty={difficulty}
         onSelectMode={(m) => {
           setMode(m);
-          if (m !== 'online') setInvalidAlert(null);
+          if (m === 'arena' || m === 'ai' || m === 'local') {
+            handleResetLocal();
+          }
         }}
-        onSelectDifficulty={setDifficulty}
+        selectedAgentId={selectedAgentId}
+        onSelectAgentId={(id) => {
+          setSelectedAgentId(id);
+          handleResetLocal();
+        }}
+        arenaGreenId={arenaGreenId}
+        arenaRedId={arenaRedId}
+        onSelectArenaGreen={setArenaGreenId}
+        onSelectArenaRed={setArenaRedId}
+        arenaSpeedMs={arenaSpeedMs}
+        onSelectArenaSpeed={setArenaSpeedMs}
+        onStartArena={() => handleResetLocal()}
         isSupabaseConfigured={isSupabaseConfigured}
         nickname={nickname}
         onNicknameChange={setNickname}
@@ -688,16 +707,6 @@ export function App() {
         onCopyInvite={handleCopyInvite}
         onLeaveRoom={handleLeaveRoom}
         onRematchOnline={handleOnlineRematch}
-        onOpenMcp={() => {
-          setLobbyModalOpen(false);
-          setMcpModalOpen(true);
-        }}
-      />
-
-      <McpModal
-        open={mcpModalOpen}
-        onClose={() => setMcpModalOpen(false)}
-        activeRoomCode={activeRoom?.code}
       />
 
       <RulesModal open={rulesModalOpen} onClose={() => setRulesModalOpen(false)} />

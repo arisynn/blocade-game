@@ -864,10 +864,72 @@ body,
   letter-spacing: 0.06em;
 }
 
-.mode-grid {
+.mode-grid-4 {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
+}
+
+.agent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-pick-card {
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text);
+  border-radius: 11px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.agent-pick-card.active {
+  border-color: var(--green);
+  background: rgba(88, 201, 58, 0.12);
+}
+
+.agent-pick-card strong {
+  display: block;
+  font-size: 0.86rem;
+}
+
+.agent-sub {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.agent-author {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #93c5fd;
+  background: rgba(37, 137, 255, 0.15);
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.arena-selectors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.arena-dock-status {
+  display: flex;
+  gap: 6px;
+}
+
+.arena-dock-status .dock-util-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .mode-card {

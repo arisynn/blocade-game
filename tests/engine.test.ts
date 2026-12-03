@@ -1,14 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  boardKey,
-  chooseAdaptiveAgentMove,
-  createAgentProfile,
-  decodeCompactAction,
-  encodeCompactAction,
-  precomputeSpeculativeCache,
-  recordAgentPosition,
-} from '../src/game/agentBrain.js';
+import { antigravityAgent } from '../src/game/agents/antigravityAgent.js';
+import { casualBot } from '../src/game/agents/casualBot.js';
 import { chooseAIMove } from '../src/game/ai.js';
 import {
   applyAction,
@@ -17,6 +10,7 @@ import {
   shortestPathLength,
   validateWallPlacement,
 } from '../src/game/engine.js';
+import type { Position } from '../src/game/types.js';
 
 test('initial state starts green at bottom center and red at top center', () => {
   const s = createInitialState();
@@ -49,23 +43,18 @@ test('pawn side-steps diagonally when straight jump is blocked by a wall', () =>
 
 test('wall validation rejects crossing, overlap, and total path blocking', () => {
   const s = createInitialState();
-  // Place horizontal wall at (4, 3)
   const s1 = applyAction(s, { type: 'wall', wall: { r: 4, c: 3, orientation: 'h' } });
   assert.ok(s1);
 
-  // Crossing at exact intersection (4, 3) vertical must fail
   assert.equal(
     validateWallPlacement(s1, { r: 4, c: 3, orientation: 'v' }).reason,
     'crossing',
   );
-
-  // Overlapping horizontal at (4, 4) must fail
   assert.equal(
     validateWallPlacement(s1, { r: 4, c: 4, orientation: 'h' }).reason,
     'overlap',
   );
 
-  // Build an enclosure around red at (0,4) except bottom exit, then close it with h(1,3)
   const trapState = createInitialState();
   trapState.walls.push(
     { r: 0, c: 3, orientation: 'v', owner: 'green' },
@@ -94,33 +83,7 @@ test('AI chooses a valid legal action', () => {
   assert.ok(next);
 });
 
-test('AgentLink speculative precompute produces cache hit and compact tokens round-trip', () => {
-  const s = createInitialState();
-  const afterGreen = applyAction(s, { type: 'move', to: { r: 7, c: 4 } });
-  assert.ok(afterGreen);
-  const profile = createAgentProfile('adaptive');
-  const cache = precomputeSpeculativeCache(afterGreen, 'green', profile);
-  assert.ok(cache.size >= 3, 'precomputed replies for human pawn moves');
-
-  const humanMove = applyAction(afterGreen, { type: 'move', to: { r: 1, c: 4 } });
-  assert.ok(humanMove);
-  const hit = cache.get(boardKey(humanMove));
-  assert.ok(hit, 'cache hit for predicted move');
-  assert.equal(hit.speculativeHit, true);
-  assert.ok(applyAction(humanMove, hit.action));
-
-  const decision = chooseAdaptiveAgentMove(humanMove, 'green', profile);
-  assert.ok(applyAction(humanMove, decision.action));
-
-  const tok = encodeCompactAction({ type: 'wall', wall: { r: 3, c: 4, orientation: 'h' } }, 7);
-  assert.equal(tok, '7:WH34');
-  assert.deepEqual(decodeCompactAction(tok), {
-    moveCount: 7,
-    action: { type: 'wall', wall: { r: 3, c: 4, orientation: 'h' } },
-  });
-});
-
-test('AgentLink does not oscillate backwards when row 0 is partially walled', () => {
+test('Antigravity agent advances decisively without oscillating when row 0 is partially walled', () => {
   const s = createInitialState();
   s.pawns.green = { r: 1, c: 2 };
   s.pawns.red = { r: 5, c: 0 };
@@ -131,11 +94,32 @@ test('AgentLink does not oscillate backwards when row 0 is partially walled', ()
     { r: 0, c: 3, orientation: 'h', owner: 'red' },
     { r: 0, c: 5, orientation: 'h', owner: 'red' },
   );
-  let profile = createAgentProfile('adaptive');
-  profile = recordAgentPosition(profile, { r: 1, c: 3 });
-  const decision = chooseAdaptiveAgentMove(s, 'green', profile);
-  assert.equal(decision.action.type, 'move');
-  if (decision.action.type === 'move') {
-    assert.deepEqual(decision.action.to, { r: 1, c: 1 });
+  const res = antigravityAgent.chooseMove(s, 'green', {
+    recentPositions: [{ r: 1, c: 3 }],
+    moveHistory: [],
+  });
+  assert.equal(res.action.type, 'move');
+  if (res.action.type === 'move') {
+    assert.deepEqual(res.action.to, { r: 1, c: 1 });
   }
+});
+
+test('Antigravity defeats Casual Bot in a full simulated arena match', () => {
+  let s = createInitialState();
+  const recent: Record<'green' | 'red', Position[]> = {
+    green: [s.pawns.green],
+    red: [s.pawns.red],
+  };
+
+  for (let step = 0; step < 120 && !s.winner; step++) {
+    const p = s.turn;
+    const agent = p === 'green' ? antigravityAgent : casualBot;
+    const res = agent.chooseMove(s, p, { recentPositions: recent[p], moveHistory: [] });
+    const next = applyAction(s, res.action);
+    assert.ok(next, `Step ${step}: ${agent.name} produced illegal move`);
+    recent[p] = [...recent[p], next.pawns[p]].slice(-6);
+    s = next;
+  }
+
+  assert.equal(s.winner, 'green', 'Antigravity should defeat Casual Bot cleanly');
 });

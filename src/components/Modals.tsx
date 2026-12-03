@@ -1,14 +1,15 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useState, type ReactNode } from 'react';
-import type { AIDifficulty, GameMode } from '../game/types.ts';
-import type { BlocadeRoomRow } from '../lib/supabase.ts';
-
+import type { ReactNode } from 'react';
+import { BUILT_IN_AGENTS } from '../game/agents/registry.js';
+import type { GameMode } from '../game/types.js';
+import type { BlocadeRoomRow } from '../lib/supabase.js';
 import {
+  IconArena,
   IconBot,
   IconClose,
   IconGlobe,
   IconLocal2P,
-} from './Icons.tsx';
+} from './Icons.js';
 
 interface ModalShellProps {
   open: boolean;
@@ -58,9 +59,16 @@ interface ModeLobbyModalProps {
   open: boolean;
   onClose: () => void;
   mode: GameMode;
-  difficulty: AIDifficulty;
   onSelectMode: (m: GameMode) => void;
-  onSelectDifficulty: (d: AIDifficulty) => void;
+  selectedAgentId: string;
+  onSelectAgentId: (id: string) => void;
+  arenaGreenId: string;
+  arenaRedId: string;
+  onSelectArenaGreen: (id: string) => void;
+  onSelectArenaRed: (id: string) => void;
+  arenaSpeedMs: number;
+  onSelectArenaSpeed: (ms: number) => void;
+  onStartArena: () => void;
   isSupabaseConfigured: boolean;
   nickname: string;
   onNicknameChange: (name: string) => void;
@@ -77,16 +85,22 @@ interface ModeLobbyModalProps {
   onCopyInvite: () => void;
   onLeaveRoom: () => void;
   onRematchOnline: () => void;
-  onOpenMcp: () => void;
 }
 
 export function ModeLobbyModal({
   open,
   onClose,
   mode,
-  difficulty,
   onSelectMode,
-  onSelectDifficulty,
+  selectedAgentId,
+  onSelectAgentId,
+  arenaGreenId,
+  arenaRedId,
+  onSelectArenaGreen,
+  onSelectArenaRed,
+  arenaSpeedMs,
+  onSelectArenaSpeed,
+  onStartArena,
   isSupabaseConfigured,
   nickname,
   onNicknameChange,
@@ -103,23 +117,28 @@ export function ModeLobbyModal({
   onCopyInvite,
   onLeaveRoom,
   onRematchOnline,
-  onOpenMcp,
 }: ModeLobbyModalProps) {
   return (
-    <ModalShell open={open} title="Game Mode & Multiplayer" onClose={onClose}>
+    <ModalShell open={open} title="Game Mode & Arena" onClose={onClose}>
       <div className="modal-section">
-        <div className="mode-grid">
+        <div className="mode-grid-4">
           <button
             type="button"
             className={`mode-card ${mode === 'ai' ? 'active' : ''}`}
-            onClick={() => {
-              onSelectMode('ai');
-              onClose();
-            }}
+            onClick={() => onSelectMode('ai')}
           >
             <span className="mode-icon"><IconBot /></span>
-            <strong>Vs Bot AI</strong>
-            <span>Built-in smart solver</span>
+            <strong>Vs Agent</strong>
+            <span>Challenge AI</span>
+          </button>
+          <button
+            type="button"
+            className={`mode-card ${mode === 'arena' ? 'active' : ''}`}
+            onClick={() => onSelectMode('arena')}
+          >
+            <span className="mode-icon"><IconArena /></span>
+            <strong>AI Arena</strong>
+            <span>Agent vs Agent</span>
           </button>
           <button
             type="button"
@@ -131,7 +150,7 @@ export function ModeLobbyModal({
           >
             <span className="mode-icon"><IconLocal2P /></span>
             <strong>2P Local</strong>
-            <span>Pass & play on 1 screen</span>
+            <span>1 screen duel</span>
           </button>
           <button
             type="button"
@@ -139,31 +158,99 @@ export function ModeLobbyModal({
             onClick={() => onSelectMode('online')}
           >
             <span className="mode-icon"><IconGlobe /></span>
-            <strong>Online / AgentLink</strong>
-            <span>Realtime Broadcast room</span>
+            <strong>Online</strong>
+            <span>Room multiplayer</span>
           </button>
         </div>
       </div>
 
       {mode === 'ai' && (
         <div className="modal-section">
-          <span className="section-label">Bot Difficulty</span>
+          <span className="section-label">Choose Opponent Agent</span>
+          <div className="agent-list">
+            {BUILT_IN_AGENTS.map((agent) => (
+              <button
+                key={agent.id}
+                type="button"
+                className={`agent-pick-card ${selectedAgentId === agent.id ? 'active' : ''}`}
+                onClick={() => {
+                  onSelectAgentId(agent.id);
+                  onClose();
+                }}
+              >
+                <div>
+                  <strong>{agent.name}</strong>
+                  <span className="agent-sub">{agent.tagline}</span>
+                </div>
+                <span className="agent-author">{agent.author}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {mode === 'arena' && (
+        <div className="modal-section">
+          <span className="section-label">Arena Matchup (AI vs AI)</span>
+          <div className="arena-selectors">
+            <label className="field-label">
+              Green (Bottom → Top)
+              <select
+                className="text-input"
+                value={arenaGreenId}
+                onChange={(e) => onSelectArenaGreen(e.target.value)}
+              >
+                {BUILT_IN_AGENTS.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({a.author})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field-label">
+              Red (Top → Bottom)
+              <select
+                className="text-input"
+                value={arenaRedId}
+                onChange={(e) => onSelectArenaRed(e.target.value)}
+              >
+                {BUILT_IN_AGENTS.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({a.author})
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <span className="section-label">Playback Speed</span>
           <div className="segmented">
             <button
               type="button"
-              className={difficulty === 'casual' ? 'active' : ''}
-              onClick={() => onSelectDifficulty('casual')}
+              className={arenaSpeedMs >= 400 ? 'active' : ''}
+              onClick={() => onSelectArenaSpeed(450)}
             >
-              Casual
+              Normal (450ms)
             </button>
             <button
               type="button"
-              className={difficulty === 'tactical' ? 'active' : ''}
-              onClick={() => onSelectDifficulty('tactical')}
+              className={arenaSpeedMs < 400 ? 'active' : ''}
+              onClick={() => onSelectArenaSpeed(160)}
             >
-              Tactical (Hard)
+              Turbo (160ms)
             </button>
           </div>
+
+          <button
+            type="button"
+            className="btn-primary full-width"
+            onClick={() => {
+              onStartArena();
+              onClose();
+            }}
+          >
+            Start Arena Battle
+          </button>
         </div>
       )}
 
@@ -184,19 +271,14 @@ export function ModeLobbyModal({
                 />
               </label>
 
-              <div className="create-actions-row">
-                <button
-                  type="button"
-                  className="btn-primary flex-1"
-                  disabled={onlineBusy}
-                  onClick={onCreateRoom}
-                >
-                  {onlineBusy ? 'Creating...' : 'Create Room'}
-                </button>
-                <button type="button" className="btn-secondary" onClick={onOpenMcp}>
-                  AgentLink CLI
-                </button>
-              </div>
+              <button
+                type="button"
+                className="btn-primary full-width"
+                disabled={onlineBusy}
+                onClick={onCreateRoom}
+              >
+                {onlineBusy ? 'Creating...' : 'Create Room'}
+              </button>
 
               <div className="join-row">
                 <input
@@ -226,7 +308,7 @@ export function ModeLobbyModal({
                   </button>
                 </div>
                 {waitingRooms.length === 0 ? (
-                  <p className="muted small">No rooms waiting. Create one or invite an AI via MCP!</p>
+                  <p className="muted small">No rooms waiting. Create one to invite a friend!</p>
                 ) : (
                   waitingRooms.map((r) => (
                     <div key={r.id} className="lobby-item">
@@ -263,7 +345,7 @@ export function ModeLobbyModal({
               </div>
               <p className="status-pill">
                 {activeRoom.status === 'waiting'
-                  ? `Waiting for friend or MCP AI to join code ${activeRoom.code}...`
+                  ? `Waiting for opponent to join code ${activeRoom.code}...`
                   : activeRoom.status === 'playing'
                     ? `Match live: ${activeRoom.host_name} (Green) vs ${activeRoom.guest_name || 'Red'}`
                     : `Finished · ${activeRoom.winner === 'green' ? 'Green' : 'Red'} wins!`}
@@ -290,62 +372,6 @@ export function ModeLobbyModal({
   );
 }
 
-interface McpModalProps {
-  open: boolean;
-  onClose: () => void;
-  activeRoomCode?: string;
-}
-
-export function McpModal({ open, onClose, activeRoomCode }: McpModalProps) {
-  const [copiedCmd, setCopiedCmd] = useState(false);
-  const agentCmd = activeRoomCode ? `npm run agent -- ${activeRoomCode}` : 'npm run agent';
-
-  function copyCmd() {
-    void navigator.clipboard.writeText(agentCmd);
-    setCopiedCmd(true);
-    window.setTimeout(() => setCopiedCmd(false), 1800);
-  }
-
-  return (
-    <ModalShell open={open} title="AgentLink Realtime (0 API Key)" onClose={onClose}>
-      <div className="mcp-info">
-        <p className="muted small">
-          Direct <strong>Supabase Realtime Broadcast + Speculative Pre-Move</strong> protocol. The Agent Daemon connects straight to your room with zero MCP polling and zero API keys (&lt;30ms response).
-        </p>
-
-        <div className="code-block-box">
-          <div className="code-block-header">
-            <span>Run Local / Termux Agent Daemon</span>
-            <button type="button" className="link-btn" onClick={copyCmd}>
-              {copiedCmd ? 'Copied!' : 'Copy Cmd'}
-            </button>
-          </div>
-          <code>{agentCmd}</code>
-        </div>
-
-        {activeRoomCode && (
-          <div className="status-pill">
-            Active room: <strong>{activeRoomCode}</strong> — AgentLink auto-syncs moves &amp; live thoughts directly to your board!
-          </div>
-        )}
-
-        <div className="section-label">AgentLink Architecture</div>
-        <ul className="rules-list">
-          <li>
-            <strong>Broadcast Fast Path:</strong> Moves bypass Postgres polling via WebSocket Broadcast.
-          </li>
-          <li>
-            <strong>Speculative Cache:</strong> Pre-computes counter-moves while you think for ~1ms cache-hit replies.
-          </li>
-          <li>
-            <strong>Adaptive Profile:</strong> Shifts between <code>rusher</code>, <code>trapper</code>, and <code>adaptive</code> based on your wall style.
-          </li>
-        </ul>
-      </div>
-    </ModalShell>
-  );
-}
-
 export function RulesModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <ModalShell open={open} title="How to Play BLOCADE" onClose={onClose}>
@@ -357,7 +383,7 @@ export function RulesModal({ open, onClose }: { open: boolean; onClose: () => vo
           <strong>Move Pawn:</strong> Tap a highlighted square to step 1 tile orthogonally, or <strong>jump over</strong> an adjacent rival pawn (diagonal side-step if blocked behind).
         </li>
         <li>
-          <strong>Place Wall (10 each):</strong> Tap any groove (or select <strong>Wall ━ / ┃</strong> below the board) to block 2 cells.
+          <strong>Place Wall (10 each):</strong> Tap any groove (or select <strong>H-Wall / V-Wall</strong> below the board) to block 2 cells.
         </li>
         <li>
           <strong>Fair Play (!):</strong> You cannot place a wall that cuts off a player&apos;s last remaining path to their goal row.

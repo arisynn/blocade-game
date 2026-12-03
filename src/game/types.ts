@@ -36,5 +36,5 @@ export interface WallValidation {
   reason?: WallInvalidReason;
 }
 
-export type GameMode = 'ai' | 'local' | 'online';
+export type GameMode = 'ai' | 'arena' | 'local' | 'online';
 export type AIDifficulty = 'casual' | 'tactical';
