@@ -44,12 +44,22 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
-async function telegramApi(botToken: string, method: string, body: unknown): Promise<void> {
-  await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
+async function telegramApi(
+  botToken: string,
+  method: string,
+  body: unknown,
+): Promise<{ ok: boolean; data: unknown }> {
+  const res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !(data as { ok?: boolean }).ok) {
+    console.error(`[telegramApi] ${method} failed (${res.status}):`, JSON.stringify(data));
+    return { ok: false, data };
+  }
+  return { ok: true, data };
 }
 
 async function handleInlineQuery(
@@ -186,16 +196,26 @@ async function handleInlineQuery(
 
   const results = (matched.length > 0 ? matched : allCards).map((c) => c.result);
 
-  await telegramApi(botToken, 'answerInlineQuery', {
+  const firstAttempt = await telegramApi(botToken, 'answerInlineQuery', {
     inline_query_id: inlineQuery.id,
     results,
     cache_time: 1,
     is_personal: true,
     button: {
       text: '🎮 Buka Mini App BLOCADE',
-      web_app: { url: APP_URL },
+      start_parameter: 'play',
     },
   });
+
+  if (!firstAttempt.ok) {
+    // Fallback without top button in case client/chat restricts inline button
+    await telegramApi(botToken, 'answerInlineQuery', {
+      inline_query_id: inlineQuery.id,
+      results,
+      cache_time: 1,
+      is_personal: true,
+    });
+  }
 }
 
 export async function GET(): Promise<Response> {
@@ -231,6 +251,14 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const update = (await request.json()) as TelegramUpdate;
+    console.log(
+      '[tg-webhook] update:',
+      update.inline_query
+        ? `inline_query("${update.inline_query.query}")`
+        : update.message?.text
+          ? `message("${update.message.text}")`
+          : 'other',
+    );
 
     if (update.inline_query) {
       await handleInlineQuery(botToken, update.inline_query);
