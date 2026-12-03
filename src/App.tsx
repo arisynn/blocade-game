@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Board, type InputTool } from './components/Board.tsx';
+import { McpModal, ModeLobbyModal, RulesModal } from './components/Modals.tsx';
 import { chooseAIMove } from './game/ai.ts';
 import {
   applyAction,
@@ -9,14 +10,15 @@ import {
   shortestPathLength,
 } from './game/engine.ts';
 import { sfx } from './game/sound.ts';
-import type {
-  AIDifficulty,
-  GameAction,
-  GameMode,
-  GameState,
-  Orientation,
-  Player,
-  Wall,
+import {
+  WALLS_PER_PLAYER,
+  type AIDifficulty,
+  type GameAction,
+  type GameMode,
+  type GameState,
+  type Orientation,
+  type Player,
+  type Wall,
 } from './game/types.ts';
 import {
   createOnlineRoom,
@@ -31,6 +33,19 @@ import {
   type BlocadeRoomRow,
 } from './lib/supabase.ts';
 
+function WallPips({ count, color }: { count: number; color: Player }) {
+  return (
+    <div className="wall-bars" aria-label={`${count} walls remaining`}>
+      {Array.from({ length: WALLS_PER_PLAYER }, (_, i) => (
+        <span
+          key={i}
+          className={`wall-bar ${i < count ? `wall-bar-${color}` : 'wall-bar-used'}`}
+        />
+      ))}
+    </div>
+  );
+}
+
 export function App() {
   const [mode, setMode] = useState<GameMode>('ai');
   const [difficulty, setDifficulty] = useState<AIDifficulty>('tactical');
@@ -43,6 +58,11 @@ export function App() {
     orientation: Orientation;
     message: string;
   } | null>(null);
+
+  // Modals
+  const [lobbyModalOpen, setLobbyModalOpen] = useState(false);
+  const [mcpModalOpen, setMcpModalOpen] = useState(false);
+  const [rulesModalOpen, setRulesModalOpen] = useState(false);
 
   // Online multiplayer state
   const [nickname, setNickname] = useState(() => `Player-${Math.floor(100 + Math.random() * 900)}`);
@@ -108,13 +128,14 @@ export function App() {
     invalidTimerRef.current = window.setTimeout(() => setInvalidAlert(null), 1600);
   }, []);
 
-  // Auto-detect ?room=CODE in URL
+  // Auto-detect ?room=CODE in URL and open lobby/room
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('room');
     if (code && isSupabaseConfigured) {
       setMode('online');
       setRoomCodeInput(code.toUpperCase());
+      setLobbyModalOpen(true);
     }
   }, []);
 
@@ -183,7 +204,6 @@ export function App() {
       if (!activeRoom || !myOnlineColor) return;
       const prevRoom = activeRoom;
       lastSoundMoveRef.current = next.moveCount;
-      // Optimistic local update
       setActiveRoom({
         ...activeRoom,
         green_row: next.pawns.green.r,
@@ -267,6 +287,7 @@ export function App() {
       const room = await joinOnlineRoom(code, nickname);
       lastSoundMoveRef.current = room.move_count;
       setActiveRoom(room);
+      setLobbyModalOpen(false);
       const url = new URL(window.location.href);
       url.searchParams.set('room', room.code);
       window.history.replaceState({}, '', url.toString());
@@ -299,348 +320,241 @@ export function App() {
     window.setTimeout(() => setCopiedCode(false), 1800);
   }
 
+  function handleLeaveRoom() {
+    setActiveRoom(null);
+    setOnlineError(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('room');
+    window.history.replaceState({}, '', url.toString());
+    void fetchWaitingRooms().then(setWaitingRooms);
+  }
+
   function toggleMute() {
     sfx.muted = !muted;
     setMuted(!muted);
   }
 
+  const modeBadgeLabel =
+    mode === 'ai'
+      ? `Vs Bot (${difficulty === 'tactical' ? 'Hard' : 'Casual'})`
+      : mode === 'local'
+        ? '2P Local'
+        : activeRoom
+          ? `Online · ${activeRoom.code}`
+          : 'Online Lobby';
+
   return (
-    <div className="app-shell">
-      <header className="top-bar">
-        <div className="brand-group">
+    <div className="game-viewport">
+      <div className="ambient-backdrop" aria-hidden="true">
+        <div className="ambient-orb orb-green" />
+        <div className="ambient-orb orb-red" />
+      </div>
+
+      {/* Slim Top Arcade Bar */}
+      <header className="slim-header">
+        <div className="header-left">
           <div className="brand-mark">
             <span className="mini-pawn mini-green" />
             <span className="mini-pawn mini-red" />
           </div>
-          <div>
-            <h1>BLOCADE</h1>
-            <p className="tagline">9×9 Tactical Wall Maze Duel</p>
-          </div>
+          <button
+            type="button"
+            className="mode-pill-btn"
+            onClick={() => setLobbyModalOpen(true)}
+            title="Switch game mode or open online lobby"
+          >
+            <span className="pill-dot" />
+            <span>{modeBadgeLabel}</span>
+            <span className="chevron">▾</span>
+          </button>
         </div>
 
-        <nav className="mode-tabs" aria-label="Game modes">
+        <div className="header-right">
           <button
             type="button"
-            className={`mode-tab ${mode === 'ai' ? 'active' : ''}`}
-            onClick={() => setMode('ai')}
+            className="header-chip-btn"
+            onClick={() => setMcpModalOpen(true)}
+            title="Connect an AI agent via MCP to play together"
           >
-            Vs Bot AI
+            <span>AI MCP</span>
           </button>
           <button
             type="button"
-            className={`mode-tab ${mode === 'local' ? 'active' : ''}`}
-            onClick={() => setMode('local')}
+            className="icon-btn"
+            onClick={() => setRulesModalOpen(true)}
+            title="How to play"
+            aria-label="How to play"
           >
-            2P Local
+            ?
           </button>
           <button
             type="button"
-            className={`mode-tab ${mode === 'online' ? 'active' : ''}`}
-            onClick={() => setMode('online')}
+            className="icon-btn"
+            onClick={toggleMute}
+            title={muted ? 'Unmute' : 'Mute'}
+            aria-label={muted ? 'Unmute' : 'Mute'}
           >
-            Online
+            {muted ? '🔇' : '🔊'}
           </button>
-        </nav>
-
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={toggleMute}
-          title={muted ? 'Unmute sounds' : 'Mute sounds'}
-          aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
-        >
-          {muted ? '🔇' : '🔊'}
-        </button>
+        </div>
       </header>
 
-      <main className="arena-layout">
-        <section className="board-column">
-          {/* Player Cards HUD */}
-          <div className="hud-strip">
-            <div className={`player-card ${gameState.turn === 'red' && !gameState.winner ? 'card-active-red' : ''}`}>
-              <div className="player-id">
-                <span className="dot dot-red" />
-                <div>
-                  <div className="player-name">
-                    {mode === 'ai'
-                      ? `Bot (${difficulty === 'tactical' ? 'Hard' : 'Casual'})`
-                      : mode === 'online'
-                        ? activeRoom?.guest_name || 'Waiting...'
-                        : 'Red Player'}
-                  </div>
-                  <div className="player-sub">Goal: Row 9 · {redDist} steps</div>
-                </div>
-              </div>
-              <div className="wall-pips" title={`${gameState.wallsLeft.red} walls left`}>
-                <span className="wall-count">{gameState.wallsLeft.red}</span>
-                <span className="wall-label">walls</span>
-              </div>
-            </div>
-
-            <div className={`player-card ${gameState.turn === 'green' && !gameState.winner ? 'card-active-green' : ''}`}>
-              <div className="player-id">
-                <span className="dot dot-green" />
-                <div>
-                  <div className="player-name">
-                    {mode === 'ai'
-                      ? 'You (Green)'
-                      : mode === 'online'
-                        ? activeRoom?.host_name || 'Green'
-                        : 'Green Player'}
-                  </div>
-                  <div className="player-sub">Goal: Row 1 · {greenDist} steps</div>
-                </div>
-              </div>
-              <div className="wall-pips" title={`${gameState.wallsLeft.green} walls left`}>
-                <span className="wall-count">{gameState.wallsLeft.green}</span>
-                <span className="wall-label">walls</span>
-              </div>
-            </div>
+      {/* Center Single-Screen Game Stage */}
+      <main className="stage-center">
+        {/* Rival HUD Strip */}
+        <div className={`fighter-strip ${gameState.turn === 'red' && !gameState.winner ? 'strip-active-red' : ''}`}>
+          <div className="fighter-meta">
+            <span className="dot dot-red" />
+            <span className="fighter-name">
+              {mode === 'ai'
+                ? `Bot AI (${difficulty === 'tactical' ? 'Hard' : 'Casual'})`
+                : mode === 'online'
+                  ? activeRoom?.guest_name || 'Waiting Rival...'
+                  : 'Red Player'}
+            </span>
+            <span className="step-pill">{redDist} steps</span>
           </div>
+          <WallPips count={gameState.wallsLeft.red} color="red" />
+        </div>
 
-          <Board
-            state={gameState}
-            validMoves={validMoves}
-            canInteract={canInteract}
-            localPlayerLabel={
-              mode === 'online' ? (myOnlineColor ?? undefined) : mode === 'ai' ? 'green' : undefined
-            }
-            inputTool={inputTool}
-            invalidAlert={invalidAlert}
-            onAction={handleAction}
-            onInvalidWall={showInvalidWall}
-            onRematch={mode === 'online' ? handleOnlineRematch : handleResetLocal}
-          />
+        <Board
+          state={gameState}
+          validMoves={validMoves}
+          canInteract={canInteract}
+          localPlayerLabel={
+            mode === 'online' ? (myOnlineColor ?? undefined) : mode === 'ai' ? 'green' : undefined
+          }
+          inputTool={inputTool}
+          invalidAlert={invalidAlert}
+          greenDist={greenDist}
+          redDist={redDist}
+          onAction={handleAction}
+          onInvalidWall={showInvalidWall}
+          onRematch={mode === 'online' ? handleOnlineRematch : handleResetLocal}
+          onOpenModes={() => setLobbyModalOpen(true)}
+        />
 
-          {invalidAlert && (
-            <div className="toast-error" role="alert">
-              <span className="toast-bang">!</span> {invalidAlert.message}
-            </div>
-          )}
-
-          {/* Action / Tool Bar */}
-          <div className="controls-bar">
-            <div className="tool-group" role="group" aria-label="Placement tool">
-              <button
-                type="button"
-                className={`tool-btn ${inputTool === 'auto' ? 'active' : ''}`}
-                onClick={() => setInputTool('auto')}
-              >
-                Smart
-              </button>
-              <button
-                type="button"
-                className={`tool-btn ${inputTool === 'move' ? 'active' : ''}`}
-                onClick={() => setInputTool('move')}
-              >
-                Move
-              </button>
-              <button
-                type="button"
-                className={`tool-btn ${inputTool === 'wall-h' ? 'active' : ''}`}
-                onClick={() => setInputTool('wall-h')}
-              >
-                Wall ━
-              </button>
-              <button
-                type="button"
-                className={`tool-btn ${inputTool === 'wall-v' ? 'active' : ''}`}
-                onClick={() => setInputTool('wall-v')}
-              >
-                Wall ┃
-              </button>
-            </div>
-
-            {mode !== 'online' && (
-              <div className="action-group">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={handleUndo}
-                  disabled={history.length <= 1}
-                >
-                  Undo
-                </button>
-                <button type="button" className="btn-secondary" onClick={handleResetLocal}>
-                  Reset
-                </button>
-              </div>
-            )}
+        {/* Player HUD Strip */}
+        <div className={`fighter-strip ${gameState.turn === 'green' && !gameState.winner ? 'strip-active-green' : ''}`}>
+          <div className="fighter-meta">
+            <span className="dot dot-green" />
+            <span className="fighter-name">
+              {mode === 'ai'
+                ? 'You (Green)'
+                : mode === 'online'
+                  ? activeRoom?.host_name || 'Green'
+                  : 'Green Player'}
+            </span>
+            <span className="step-pill">{greenDist} steps</span>
           </div>
-        </section>
-
-        <aside className="side-panel">
-          {mode === 'ai' && (
-            <div className="panel-card">
-              <h3>Bot Difficulty</h3>
-              <div className="segmented">
-                <button
-                  type="button"
-                  className={difficulty === 'casual' ? 'active' : ''}
-                  onClick={() => setDifficulty('casual')}
-                >
-                  Casual
-                </button>
-                <button
-                  type="button"
-                  className={difficulty === 'tactical' ? 'active' : ''}
-                  onClick={() => setDifficulty('tactical')}
-                >
-                  Tactical
-                </button>
-              </div>
-            </div>
-          )}
-
-          {mode === 'online' && (
-            <div className="panel-card">
-              <h3>Online Multiplayer</h3>
-              {!isSupabaseConfigured ? (
-                <p className="muted">Supabase env vars belum terpasang.</p>
-              ) : !activeRoom ? (
-                <div className="online-setup">
-                  <label className="field-label">
-                    Nickname
-                    <input
-                      className="text-input"
-                      value={nickname}
-                      maxLength={24}
-                      onChange={(e) => setNickname(e.target.value)}
-                      placeholder="Your name"
-                    />
-                  </label>
-
-                  <button
-                    type="button"
-                    className="btn-primary full-width"
-                    disabled={onlineBusy}
-                    onClick={handleCreateRoom}
-                  >
-                    {onlineBusy ? 'Creating...' : 'Create New Room'}
-                  </button>
-
-                  <div className="join-row">
-                    <input
-                      className="text-input code-input"
-                      value={roomCodeInput}
-                      maxLength={6}
-                      onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                      placeholder="ROOM CODE"
-                    />
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={onlineBusy}
-                      onClick={() => handleJoinRoom()}
-                    >
-                      Join
-                    </button>
-                  </div>
-
-                  {onlineError && <p className="error-text">{onlineError}</p>}
-
-                  <div className="lobby-list">
-                    <div className="lobby-header">
-                      <span>Open Rooms</span>
-                      <button
-                        type="button"
-                        className="link-btn"
-                        onClick={() => void fetchWaitingRooms().then(setWaitingRooms)}
-                      >
-                        Refresh
-                      </button>
-                    </div>
-                    {waitingRooms.length === 0 ? (
-                      <p className="muted small">Belum ada room menunggu. Buat room baru!</p>
-                    ) : (
-                      waitingRooms.map((r) => (
-                        <div key={r.id} className="lobby-item">
-                          <div>
-                            <strong>{r.code}</strong>
-                            <span className="muted small"> · {r.host_name}</span>
-                          </div>
-                          <button
-                            type="button"
-                            className="btn-mini"
-                            disabled={onlineBusy}
-                            onClick={() => handleJoinRoom(r.code)}
-                          >
-                            Join
-                          </button>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="room-info">
-                  <div className="room-code-box">
-                    <div>
-                      <span className="muted small">Room Code</span>
-                      <div className="room-code">{activeRoom.code}</div>
-                    </div>
-                    <button type="button" className="btn-secondary" onClick={handleCopyInvite}>
-                      {copiedCode ? 'Copied!' : 'Copy Link'}
-                    </button>
-                  </div>
-
-                  <p className="status-pill">
-                    {activeRoom.status === 'waiting'
-                      ? 'Menunggu lawan masuk ke room...'
-                      : activeRoom.status === 'playing'
-                        ? myOnlineColor
-                          ? `Kamu bermain sebagai ${myOnlineColor === 'green' ? 'Green' : 'Red'}`
-                          : 'Spectator mode'
-                        : `Match selesai · ${activeRoom.winner === 'green' ? 'Green' : 'Red'} menang`}
-                  </p>
-
-                  {onlineError && <p className="error-text">{onlineError}</p>}
-
-                  <div className="room-actions">
-                    {activeRoom.winner && (
-                      <button type="button" className="btn-primary" onClick={handleOnlineRematch}>
-                        Rematch
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => {
-                        setActiveRoom(null);
-                        setOnlineError(null);
-                        const url = new URL(window.location.href);
-                        url.searchParams.delete('room');
-                        window.history.replaceState({}, '', url.toString());
-                        void fetchWaitingRooms().then(setWaitingRooms);
-                      }}
-                    >
-                      Leave Room
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="panel-card">
-            <h3>How to Play</h3>
-            <ul className="rules-list">
-              <li>
-                <strong>Goal:</strong> Reach the opposite tinted row first (Green → Top, Red → Bottom).
-              </li>
-              <li>
-                <strong>Move:</strong> Tap a highlighted square to step, or jump over an adjacent rival.
-              </li>
-              <li>
-                <strong>Build Maze:</strong> Place 2-cell walls in the grooves (10 walls each).
-              </li>
-              <li>
-                <strong>Fair Play (!):</strong> You cannot place a wall that traps a player with zero path.
-              </li>
-            </ul>
-          </div>
-        </aside>
+          <WallPips count={gameState.wallsLeft.green} color="green" />
+        </div>
       </main>
+
+      {/* Bottom Compact Action Dock */}
+      <footer className="bottom-dock">
+        <div className="tool-group" role="group" aria-label="Placement tool">
+          <button
+            type="button"
+            className={`tool-btn ${inputTool === 'auto' ? 'active' : ''}`}
+            onClick={() => setInputTool('auto')}
+          >
+            Smart
+          </button>
+          <button
+            type="button"
+            className={`tool-btn ${inputTool === 'move' ? 'active' : ''}`}
+            onClick={() => setInputTool('move')}
+          >
+            Move
+          </button>
+          <button
+            type="button"
+            className={`tool-btn ${inputTool === 'wall-h' ? 'active' : ''}`}
+            onClick={() => setInputTool('wall-h')}
+          >
+            ━ Wall
+          </button>
+          <button
+            type="button"
+            className={`tool-btn ${inputTool === 'wall-v' ? 'active' : ''}`}
+            onClick={() => setInputTool('wall-v')}
+          >
+            ┃ Wall
+          </button>
+        </div>
+
+        <div className="action-group">
+          {mode === 'online' ? (
+            <>
+              {activeRoom ? (
+                <button type="button" className="btn-secondary" onClick={handleCopyInvite}>
+                  {copiedCode ? 'Copied!' : `Invite ${activeRoom.code}`}
+                </button>
+              ) : (
+                <button type="button" className="btn-primary" onClick={() => setLobbyModalOpen(true)}>
+                  Lobby
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleUndo}
+                disabled={history.length <= 1}
+              >
+                Undo
+              </button>
+              <button type="button" className="btn-secondary" onClick={handleResetLocal}>
+                Reset
+              </button>
+            </>
+          )}
+        </div>
+      </footer>
+
+      {/* Popup Modals */}
+      <ModeLobbyModal
+        open={lobbyModalOpen}
+        onClose={() => setLobbyModalOpen(false)}
+        mode={mode}
+        difficulty={difficulty}
+        onSelectMode={(m) => {
+          setMode(m);
+          if (m !== 'online') setInvalidAlert(null);
+        }}
+        onSelectDifficulty={setDifficulty}
+        isSupabaseConfigured={isSupabaseConfigured}
+        nickname={nickname}
+        onNicknameChange={setNickname}
+        roomCodeInput={roomCodeInput}
+        onRoomCodeChange={setRoomCodeInput}
+        activeRoom={activeRoom}
+        waitingRooms={waitingRooms}
+        onlineBusy={onlineBusy}
+        onlineError={onlineError}
+        copiedCode={copiedCode}
+        onCreateRoom={handleCreateRoom}
+        onJoinRoom={handleJoinRoom}
+        onRefreshRooms={() => void fetchWaitingRooms().then(setWaitingRooms)}
+        onCopyInvite={handleCopyInvite}
+        onLeaveRoom={handleLeaveRoom}
+        onRematchOnline={handleOnlineRematch}
+        onOpenMcp={() => {
+          setLobbyModalOpen(false);
+          setMcpModalOpen(true);
+        }}
+      />
+
+      <McpModal
+        open={mcpModalOpen}
+        onClose={() => setMcpModalOpen(false)}
+        activeRoomCode={activeRoom?.code}
+      />
+
+      <RulesModal open={rulesModalOpen} onClose={() => setRulesModalOpen(false)} />
     </div>
   );
 }
