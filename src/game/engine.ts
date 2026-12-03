@@ -126,60 +126,94 @@ export function getValidPawnMoves(state: GameState, player: Player = state.turn)
   return moves;
 }
 
-/**
- * Computes shortest path length (in steps) from player's current cell to their goal row via BFS.
- * Returns Infinity if completely trapped.
- */
-export function shortestPathLength(
-  start: Position,
-  goalRow: number,
-  walls: readonly Wall[],
-): number {
-  if (start.r === goalRow) return 0;
+const CELL_COUNT = GRID_SIZE * GRID_SIZE;
+const [BLOCK_UP, BLOCK_DOWN, BLOCK_LEFT, BLOCK_RIGHT] = [1, 2, 4, 8];
+const NEIGHBORS = Array.from({ length: CELL_COUNT }, (_, cell) => {
+  const r = Math.floor(cell / GRID_SIZE);
+  const c = cell % GRID_SIZE;
+  return [
+    r > 0 ? cell - GRID_SIZE : -1,
+    r < GRID_SIZE - 1 ? cell + GRID_SIZE : -1,
+    c > 0 ? cell - 1 : -1,
+    c < GRID_SIZE - 1 ? cell + 1 : -1,
+  ];
+});
 
-  const visited = new Uint8Array(GRID_SIZE * GRID_SIZE);
-  const queueR = new Int8Array(GRID_SIZE * GRID_SIZE);
-  const queueC = new Int8Array(GRID_SIZE * GRID_SIZE);
-  const queueDist = new Int16Array(GRID_SIZE * GRID_SIZE);
+export type GoalDistances = Record<Player, Int8Array>;
+export type WallDistanceCache = WeakMap<Wall[], Map<number, GoalDistances>>;
 
-  let head = 0;
-  let tail = 0;
-  visited[start.r * GRID_SIZE + start.c] = 1;
-  queueR[tail] = start.r;
-  queueC[tail] = start.c;
-  queueDist[tail] = 0;
-  tail++;
-
-  while (head < tail) {
-    const r = queueR[head];
-    const c = queueC[head];
-    const dist = queueDist[head];
-    head++;
-
-    for (const dir of ORTHO_DIRS) {
-      const nr = r + dir.r;
-      const nc = c + dir.c;
-      if (nr < 0 || nr >= GRID_SIZE || nc < 0 || nc >= GRID_SIZE) continue;
-      const idx = nr * GRID_SIZE + nc;
-      if (visited[idx]) continue;
-      if (isBlockedBetween({ r, c }, { r: nr, c: nc }, walls)) continue;
-      if (nr === goalRow) return dist + 1;
-      visited[idx] = 1;
-      queueR[tail] = nr;
-      queueC[tail] = nc;
-      queueDist[tail] = dist + 1;
-      tail++;
+function blockedEdges(walls: readonly Wall[]): Uint8Array {
+  const edges = new Uint8Array(CELL_COUNT);
+  for (const { r, c, orientation } of walls) {
+    const cell = r * GRID_SIZE + c;
+    if (orientation === 'h') {
+      edges[cell] |= BLOCK_DOWN;
+      edges[cell + 1] |= BLOCK_DOWN;
+      edges[cell + GRID_SIZE] |= BLOCK_UP;
+      edges[cell + GRID_SIZE + 1] |= BLOCK_UP;
+    } else {
+      edges[cell] |= BLOCK_RIGHT;
+      edges[cell + GRID_SIZE] |= BLOCK_RIGHT;
+      edges[cell + 1] |= BLOCK_LEFT;
+      edges[cell + GRID_SIZE + 1] |= BLOCK_LEFT;
     }
   }
-
-  return Infinity;
+  return edges;
 }
 
-export function validateWallPlacement(
+/** Distances for every square, measured from a goal row outwards. */
+function distancesFromGoal(edges: Uint8Array, goalRow: number): Int8Array {
+  const distances = new Int8Array(CELL_COUNT).fill(-1);
+  if (goalRow < 0 || goalRow >= GRID_SIZE || !Number.isInteger(goalRow)) return distances;
+  const queue = new Uint8Array(CELL_COUNT);
+  const goalStart = goalRow * GRID_SIZE;
+  for (let c = 0; c < GRID_SIZE; c++) {
+    queue[c] = goalStart + c;
+    distances[goalStart + c] = 0;
+  }
+
+  let tail = GRID_SIZE;
+  for (let head = 0; head < tail; head++) {
+    const cell = queue[head];
+    const neighbors = NEIGHBORS[cell];
+    for (let direction = 0; direction < neighbors.length; direction++) {
+      const next = neighbors[direction];
+      if (next < 0 || distances[next] >= 0 || (edges[cell] & (1 << direction))) continue;
+      distances[next] = distances[cell] + 1;
+      queue[tail++] = next;
+    }
+  }
+  return distances;
+}
+
+export function getGoalDistances(walls: readonly Wall[]): GoalDistances {
+  const edges = blockedEdges(walls);
+  return {
+    green: distancesFromGoal(edges, getGoalRow('green')),
+    red: distancesFromGoal(edges, getGoalRow('red')),
+  };
+}
+
+export function pathDistance(distances: Int8Array, { r, c }: Position): number {
+  const distance = distances[r * GRID_SIZE + c];
+  return distance >= 0 ? distance : Infinity;
+}
+
+/** Shortest orthogonal path to a goal row. Pawn jumps are handled separately. */
+export function shortestPathLength(start: Position, goalRow: number, walls: readonly Wall[]): number {
+  return pathDistance(distancesFromGoal(blockedEdges(walls), goalRow), start);
+}
+
+type AnalyzedWall =
+  | { valid: true; walls: Wall[]; paths: GoalDistances }
+  | (WallValidation & { valid: false });
+
+function analyzeWallPlacement(
   state: GameState,
   candidate: Omit<Wall, 'owner'>,
   player: Player = state.turn,
-): WallValidation {
+  cachedDistances?: Map<number, GoalDistances>,
+): AnalyzedWall {
   if (state.winner) {
     return { valid: false, reason: 'out-of-bounds' };
   }
@@ -208,15 +242,64 @@ export function validateWallPlacement(
     }
   }
 
-  const nextWalls: Wall[] = [...state.walls, { ...candidate, owner: player }];
-  const greenPath = shortestPathLength(state.pawns.green, getGoalRow('green'), nextWalls);
-  const redPath = shortestPathLength(state.pawns.red, getGoalRow('red'), nextWalls);
-
-  if (!Number.isFinite(greenPath) || !Number.isFinite(redPath)) {
+  const walls = [...state.walls, { ...candidate, owner: player }];
+  const key = (candidate.r * GRID_SIZE + candidate.c) * 2 + (candidate.orientation === 'h' ? 0 : 1);
+  let paths = cachedDistances?.get(key);
+  if (!paths) {
+    paths = getGoalDistances(walls);
+    cachedDistances?.set(key, paths);
+  }
+  if (
+    !Number.isFinite(pathDistance(paths.green, state.pawns.green)) ||
+    !Number.isFinite(pathDistance(paths.red, state.pawns.red))
+  ) {
     return { valid: false, reason: 'no-path' };
   }
+  return { valid: true, walls, paths };
+}
 
-  return { valid: true };
+export function validateWallPlacement(
+  state: GameState,
+  candidate: Omit<Wall, 'owner'>,
+  player: Player = state.turn,
+): WallValidation {
+  const result = analyzeWallPlacement(state, candidate, player);
+  return result.valid ? { valid: true } : result;
+}
+
+function advanceAfterWall(state: GameState, walls: Wall[]): GameState {
+  const player = state.turn;
+  return {
+    ...state,
+    wallsLeft: { ...state.wallsLeft, [player]: state.wallsLeft[player] - 1 },
+    walls,
+    turn: getOpponent(player),
+    moveCount: state.moveCount + 1,
+  };
+}
+
+export function* getLegalWallMoves(state: GameState, cache: WallDistanceCache) {
+  if (state.winner || state.wallsLeft[state.turn] <= 0) return;
+  let cachedDistances = cache.get(state.walls);
+  if (!cachedDistances) {
+    cachedDistances = new Map();
+    cache.set(state.walls, cachedDistances);
+  }
+  for (let r = 0; r < GRID_SIZE - 1; r++) {
+    for (let c = 0; c < GRID_SIZE - 1; c++) {
+      for (const orientation of ['h', 'v'] as const) {
+        const wall = { r, c, orientation };
+        const result = analyzeWallPlacement(state, wall, state.turn, cachedDistances);
+        if (result.valid) {
+          yield {
+            action: { type: 'wall', wall } as const,
+            state: advanceAfterWall(state, result.walls),
+            paths: result.paths,
+          };
+        }
+      }
+    }
+  }
 }
 
 export function applyAction(state: GameState, action: GameAction): GameState | null {
@@ -242,19 +325,6 @@ export function applyAction(state: GameState, action: GameAction): GameState | n
     };
   }
 
-  const validation = validateWallPlacement(state, action.wall, player);
-  if (!validation.valid) {
-    return null;
-  }
-
-  return {
-    ...state,
-    wallsLeft: {
-      ...state.wallsLeft,
-      [player]: state.wallsLeft[player] - 1,
-    },
-    walls: [...state.walls, { ...action.wall, owner: player }],
-    turn: getOpponent(player),
-    moveCount: state.moveCount + 1,
-  };
+  const result = analyzeWallPlacement(state, action.wall, player);
+  return result.valid ? advanceAfterWall(state, result.walls) : null;
 }

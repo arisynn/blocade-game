@@ -64,7 +64,7 @@ export function App() {
   const [mode, setMode] = useState<GameMode>('ai');
   const [selectedAgentId, setSelectedAgentId] = useState('antigravity');
   const [arenaGreenId, setArenaGreenId] = useState('antigravity');
-  const [arenaRedId, setArenaRedId] = useState('casual');
+  const [arenaRedId, setArenaRedId] = useState('codex');
   const [arenaSpeedMs, setArenaSpeedMs] = useState(450);
   const [arenaPaused, setArenaPaused] = useState(false);
 

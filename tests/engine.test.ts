@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { antigravityAgent } from '../src/game/agents/antigravityAgent.js';
 import { casualBot } from '../src/game/agents/casualBot.js';
+import { codexAgent } from '../src/game/agents/codexAgent.js';
+import { chooseSearchedAction } from '../src/game/agents/codexSearch.js';
 import { chooseAIMove } from '../src/game/ai.js';
 import {
   applyAction,
@@ -122,4 +124,45 @@ test('Antigravity defeats Casual Bot in a full simulated arena match', () => {
   }
 
   assert.equal(s.winner, 'green', 'Antigravity should defeat Casual Bot cleanly');
+});
+
+test('Codex blocks an immediate win even when the search budget is exhausted', () => {
+  const state = createInitialState();
+  state.turn = 'red';
+  state.pawns = { green: { r: 1, c: 4 }, red: { r: 4, c: 6 } };
+
+  const action = chooseSearchedAction(state, 'red', 1.0, [], 0);
+  assert.equal(action.type, 'wall');
+  const defended = applyAction(state, action);
+  assert.ok(defended);
+  assert.ok(!getValidPawnMoves(defended, 'green').some(({ r }) => r === 0));
+});
+
+test('Codex accounts for the opponent jumping the pawn in a fixed maze', () => {
+  const state = createInitialState();
+  state.pawns = { green: { r: 5, c: 4 }, red: { r: 3, c: 4 } };
+  state.wallsLeft = { green: 0, red: 0 };
+
+  const action = chooseSearchedAction(state, 'green', 1.0, [], 0);
+  assert.deepEqual(action, { type: 'move', to: { r: 6, c: 4 } });
+});
+
+test('Antigravity vs Codex full simulated AI Arena match finishes cleanly', () => {
+  let s = createInitialState();
+  const recent: Record<'green' | 'red', Position[]> = {
+    green: [s.pawns.green],
+    red: [s.pawns.red],
+  };
+
+  for (let step = 0; step < 180 && !s.winner; step++) {
+    const p = s.turn;
+    const agent = p === 'green' ? antigravityAgent : codexAgent;
+    const res = agent.chooseMove(s, p, { recentPositions: recent[p], moveHistory: [] });
+    const next = applyAction(s, res.action);
+    assert.ok(next, `Step ${step}: ${agent.name} produced illegal move`);
+    recent[p] = [...recent[p], next.pawns[p]].slice(-8);
+    s = next;
+  }
+
+  assert.ok(s.winner === 'green' || s.winner === 'red', 'Duel must reach a legal winner');
 });
