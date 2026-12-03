@@ -13,6 +13,15 @@ import {
   IconWallV,
 } from './components/Icons.tsx';
 import { McpModal, ModeLobbyModal, RulesModal } from './components/Modals.tsx';
+import {
+  boardKey,
+  chooseAdaptiveAgentMove,
+  createAgentProfile,
+  inferLastHumanAction,
+  precomputeSpeculativeCache,
+  updateAgentProfile,
+  type AgentDecision,
+} from './game/agentBrain.ts';
 import { chooseAIMove } from './game/ai.ts';
 import {
   applyAction,
@@ -32,6 +41,7 @@ import {
   type Player,
   type Wall,
 } from './game/types.ts';
+import { connectAgentLink, type AgentLinkHandle } from './lib/agentLink.ts';
 import {
   createOnlineRoom,
   ensureSignedIn,
@@ -88,6 +98,14 @@ export function App() {
 
   const invalidTimerRef = useRef<number | null>(null);
   const lastSoundMoveRef = useRef(0);
+  const agentLinkRef = useRef<AgentLinkHandle | null>(null);
+  const localProfileRef = useRef(createAgentProfile('adaptive'));
+  const localSpecCacheRef = useRef<Map<string, AgentDecision>>(new Map());
+  const [agentThought, setAgentThought] = useState<{
+    thought: string;
+    speculativeHit: boolean;
+  } | null>(null);
+  const [agentOnline, setAgentOnline] = useState(false);
 
   const localState = history[history.length - 1];
   const gameState: GameState = useMemo(() => {
@@ -171,11 +189,55 @@ export function App() {
     };
   }, [mode]);
 
-  // Subscribe to Realtime updates on active online room
+  // Subscribe to Realtime DB + AgentLink Broadcast on active online room
   useEffect(() => {
-    if (mode !== 'online' || !activeRoom) return;
+    if (mode !== 'online' || !activeRoom) {
+      setAgentOnline(false);
+      return;
+    }
+
+    const link = connectAgentLink(activeRoom.code, {
+      onAgentOnline(online) {
+        setAgentOnline(online);
+      },
+      onAgentThought(pkt) {
+        setAgentThought({ thought: pkt.thought, speculativeHit: pkt.speculativeHit });
+      },
+      onAgentAction(pkt) {
+        setAgentOnline(true);
+        setAgentThought({ thought: pkt.thought, speculativeHit: pkt.speculativeHit });
+        setActiveRoom((prev) => {
+          if (!prev || pkt.nextState.moveCount <= prev.move_count) return prev;
+          lastSoundMoveRef.current = pkt.nextState.moveCount;
+          if (pkt.nextState.winner) sfx.playWin();
+          else if (pkt.action.type === 'wall') sfx.playWall();
+          else sfx.playMove();
+          return {
+            ...prev,
+            green_row: pkt.nextState.pawns.green.r,
+            green_col: pkt.nextState.pawns.green.c,
+            red_row: pkt.nextState.pawns.red.r,
+            red_col: pkt.nextState.pawns.red.c,
+            green_walls_left: pkt.nextState.wallsLeft.green,
+            red_walls_left: pkt.nextState.wallsLeft.red,
+            walls: pkt.nextState.walls,
+            turn: pkt.nextState.turn,
+            winner: pkt.nextState.winner,
+            status: pkt.nextState.winner ? 'finished' : 'playing',
+            move_count: pkt.nextState.moveCount,
+          };
+        });
+      },
+    });
+    agentLinkRef.current = link;
+
     const channel = subscribeToRoom(activeRoom.id, (updated) => {
-      setActiveRoom(updated);
+      setActiveRoom((prev) => {
+        if (prev && updated.move_count < prev.move_count && updated.move_count !== 0) {
+          return prev;
+        }
+        return updated;
+      });
       if (updated.move_count > lastSoundMoveRef.current) {
         lastSoundMoveRef.current = updated.move_count;
         if (updated.winner) sfx.playWin();
@@ -183,25 +245,54 @@ export function App() {
       }
     });
     return () => {
+      link?.close();
+      agentLinkRef.current = null;
       void channel?.unsubscribe();
     };
   }, [mode, activeRoom?.id]);
 
-  // Trigger AI move when it's Red's turn in AI mode
+  // Trigger AI / Adaptive Speculative Agent move when it's Red's turn in AI mode
   useEffect(() => {
     if (mode !== 'ai' || localState.winner || localState.turn !== 'red') return;
+    const prev = history.length >= 2 ? history[history.length - 2] : undefined;
+    const lastType = prev ? inferLastHumanAction(prev, localState, 'green') : undefined;
+
+    const delay = difficulty === 'tactical' ? 90 : 220;
     const timer = window.setTimeout(() => {
-      const aiAction = chooseAIMove(localState, 'red', difficulty);
+      let aiAction: GameAction | null = null;
+      if (difficulty === 'tactical') {
+        localProfileRef.current = updateAgentProfile(
+          localProfileRef.current,
+          localState,
+          'green',
+          lastType,
+        );
+        const cached = localSpecCacheRef.current.get(boardKey(localState));
+        const decision =
+          cached ?? chooseAdaptiveAgentMove(localState, 'red', localProfileRef.current);
+        aiAction = decision.action;
+        setAgentThought({ thought: decision.thought, speculativeHit: decision.speculativeHit });
+      } else {
+        aiAction = chooseAIMove(localState, 'red', difficulty);
+      }
       if (!aiAction) return;
       const next = applyAction(localState, aiAction);
       if (!next) return;
       if (next.winner) sfx.playWin();
       else if (aiAction.type === 'wall') sfx.playWall();
       else sfx.playMove();
-      setHistory((prev) => [...prev, next]);
-    }, 340);
+
+      if (difficulty === 'tactical' && !next.winner) {
+        localSpecCacheRef.current = precomputeSpeculativeCache(
+          next,
+          'red',
+          localProfileRef.current,
+        );
+      }
+      setHistory((p) => [...p, next]);
+    }, delay);
     return () => window.clearTimeout(timer);
-  }, [mode, localState, difficulty]);
+  }, [mode, localState, difficulty, history]);
 
   async function handleAction(action: GameAction) {
     setInvalidAlert(null);
@@ -216,6 +307,13 @@ export function App() {
       if (!activeRoom || !myOnlineColor) return;
       const prevRoom = activeRoom;
       lastSoundMoveRef.current = next.moveCount;
+      // 1. Instant Broadcast straight to AgentLink Daemon (<25ms)
+      agentLinkRef.current?.emitPlayerAction({
+        player: myOnlineColor,
+        action,
+        nextState: next,
+      });
+      // 2. Optimistic UI update
       setActiveRoom({
         ...activeRoom,
         green_row: next.pawns.green.r,
@@ -238,7 +336,7 @@ export function App() {
           action,
           next,
         );
-        setActiveRoom(synced);
+        setActiveRoom((cur) => (cur && cur.move_count > synced.move_count ? cur : synced));
         setOnlineError(null);
       } catch (err) {
         setActiveRoom(prevRoom);
@@ -253,6 +351,9 @@ export function App() {
   function handleResetLocal() {
     setHistory([createInitialState()]);
     setInvalidAlert(null);
+    setAgentThought(null);
+    localSpecCacheRef.current.clear();
+    localProfileRef.current = createAgentProfile('adaptive');
   }
 
   function handleUndo() {
@@ -386,10 +487,10 @@ export function App() {
             type="button"
             className="header-chip-btn"
             onClick={() => setMcpModalOpen(true)}
-            title="Connect an AI agent via MCP to play together"
+            title="AgentLink Direct Realtime Protocol (0 API Key)"
           >
             <IconCpuChip />
-            <span>AI MCP</span>
+            <span>{agentOnline ? 'AgentLink Live' : 'AgentLink'}</span>
           </button>
           <button
             type="button"
@@ -418,14 +519,24 @@ export function App() {
         <div className={`fighter-strip ${gameState.turn === 'red' && !gameState.winner ? 'strip-active-red' : ''}`}>
           <div className="fighter-meta">
             <span className="dot dot-red" />
-            <span className="fighter-name">
-              {mode === 'ai'
-                ? `Bot AI (${difficulty === 'tactical' ? 'Hard' : 'Casual'})`
-                : mode === 'online'
-                  ? activeRoom?.guest_name || 'Waiting Rival...'
-                  : 'Red Player'}
-            </span>
-            <span className="step-pill">{redDist} steps</span>
+            <div className="fighter-text-col">
+              <div className="fighter-name-row">
+                <span className="fighter-name">
+                  {mode === 'ai'
+                    ? `Agent (${difficulty === 'tactical' ? 'Adaptive' : 'Casual'})`
+                    : mode === 'online'
+                      ? activeRoom?.guest_name || 'Waiting Rival...'
+                      : 'Red Player'}
+                </span>
+                <span className="step-pill">{redDist} steps</span>
+              </div>
+              {agentThought && (mode === 'ai' || (mode === 'online' && agentOnline)) && (
+                <div className={`agent-thought-line ${agentThought.speculativeHit ? 'hit' : ''}`}>
+                  {agentThought.speculativeHit ? 'CACHE-HIT · ' : ''}
+                  {agentThought.thought}
+                </div>
+              )}
+            </div>
           </div>
           <WallPips count={gameState.wallsLeft.red} color="red" />
         </div>

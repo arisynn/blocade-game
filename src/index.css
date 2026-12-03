@@ -226,6 +226,32 @@ body,
   min-width: 0;
 }
 
+.fighter-text-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fighter-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agent-thought-line {
+  font-size: 0.65rem;
+  color: #93c5fd;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 195px;
+}
+
+.agent-thought-line.hit {
+  color: #86efac;
+}
+
 .fighter-name {
   font-weight: 700;
   font-size: 0.8rem;

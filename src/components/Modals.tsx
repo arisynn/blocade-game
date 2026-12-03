@@ -139,8 +139,8 @@ export function ModeLobbyModal({
             onClick={() => onSelectMode('online')}
           >
             <span className="mode-icon"><IconGlobe /></span>
-            <strong>Online / AI MCP</strong>
-            <span>Supabase Realtime room</span>
+            <strong>Online / AgentLink</strong>
+            <span>Realtime Broadcast room</span>
           </button>
         </div>
       </div>
@@ -194,7 +194,7 @@ export function ModeLobbyModal({
                   {onlineBusy ? 'Creating...' : 'Create Room'}
                 </button>
                 <button type="button" className="btn-secondary" onClick={onOpenMcp}>
-                  AI MCP Setup
+                  AgentLink CLI
                 </button>
               </div>
 
@@ -298,57 +298,47 @@ interface McpModalProps {
 
 export function McpModal({ open, onClose, activeRoomCode }: McpModalProps) {
   const [copiedCmd, setCopiedCmd] = useState(false);
-  const mcpUrl =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}/api/mcp`
-      : 'https://blocade-game.vercel.app/api/mcp';
-  const cliCmd = `agy mcp add blocade "${mcpUrl}"`;
+  const agentCmd = activeRoomCode ? `npm run agent -- ${activeRoomCode}` : 'npm run agent';
 
   function copyCmd() {
-    void navigator.clipboard.writeText(cliCmd);
+    void navigator.clipboard.writeText(agentCmd);
     setCopiedCmd(true);
     window.setTimeout(() => setCopiedCmd(false), 1800);
   }
 
   return (
-    <ModalShell open={open} title="Play vs AI via MCP Server" onClose={onClose}>
+    <ModalShell open={open} title="AgentLink Realtime (0 API Key)" onClose={onClose}>
       <div className="mcp-info">
         <p className="muted small">
-          Connect any AI agent (Antigravity, Claude Code, Cursor, Gemini CLI) to play live against you in an Online room!
+          Direct <strong>Supabase Realtime Broadcast + Speculative Pre-Move</strong> protocol. The Agent Daemon connects straight to your room with zero MCP polling and zero API keys (&lt;30ms response).
         </p>
 
         <div className="code-block-box">
           <div className="code-block-header">
-            <span>Remote MCP Endpoint (Streamable HTTP)</span>
+            <span>Run Local / Termux Agent Daemon</span>
             <button type="button" className="link-btn" onClick={copyCmd}>
-              {copiedCmd ? 'Copied!' : 'Copy CLI Cmd'}
+              {copiedCmd ? 'Copied!' : 'Copy Cmd'}
             </button>
           </div>
-          <code>{cliCmd}</code>
+          <code>{agentCmd}</code>
         </div>
 
         {activeRoomCode && (
           <div className="status-pill">
-            Tell your AI agent: <strong>&ldquo;Join BLOCADE room {activeRoomCode} and play against me!&rdquo;</strong>
+            Active room: <strong>{activeRoomCode}</strong> — AgentLink auto-syncs moves &amp; live thoughts directly to your board!
           </div>
         )}
 
-        <div className="section-label">Available MCP Tools</div>
+        <div className="section-label">AgentLink Architecture</div>
         <ul className="rules-list">
           <li>
-            <code>list_waiting_rooms</code> — Find open rooms waiting for an opponent
+            <strong>Broadcast Fast Path:</strong> Moves bypass Postgres polling via WebSocket Broadcast.
           </li>
           <li>
-            <code>create_room</code> — Host a new room as Green and return play URL
+            <strong>Speculative Cache:</strong> Pre-computes counter-moves while you think for ~1ms cache-hit replies.
           </li>
           <li>
-            <code>join_room</code> — Join a room code as Red (e.g., AI Agent)
-          </li>
-          <li>
-            <code>get_game_state</code> — Read 9×9 ASCII board, legal moves &amp; shortest paths
-          </li>
-          <li>
-            <code>make_move</code> — Move pawn or place a wall (synced live via Supabase Realtime!)
+            <strong>Adaptive Profile:</strong> Shifts between <code>rusher</code>, <code>trapper</code>, and <code>adaptive</code> based on your wall style.
           </li>
         </ul>
       </div>

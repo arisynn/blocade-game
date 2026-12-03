@@ -18,6 +18,7 @@ dist-ssr
 
 # Tests
 .tmp-test
+.tmp-agent
 
 # Editor
 .DS_Store

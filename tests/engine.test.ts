@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import {
+  boardKey,
+  chooseAdaptiveAgentMove,
+  createAgentProfile,
+  decodeCompactAction,
+  encodeCompactAction,
+  precomputeSpeculativeCache,
+} from '../src/game/agentBrain.js';
 import { chooseAIMove } from '../src/game/ai.js';
 import {
   applyAction,
@@ -83,4 +91,30 @@ test('AI chooses a valid legal action', () => {
   assert.ok(action);
   const next = applyAction(s, action);
   assert.ok(next);
+});
+
+test('AgentLink speculative precompute produces cache hit and compact tokens round-trip', () => {
+  const s = createInitialState();
+  const afterGreen = applyAction(s, { type: 'move', to: { r: 7, c: 4 } });
+  assert.ok(afterGreen);
+  const profile = createAgentProfile('adaptive');
+  const cache = precomputeSpeculativeCache(afterGreen, 'green', profile);
+  assert.ok(cache.size >= 3, 'precomputed replies for human pawn moves');
+
+  const humanMove = applyAction(afterGreen, { type: 'move', to: { r: 1, c: 4 } });
+  assert.ok(humanMove);
+  const hit = cache.get(boardKey(humanMove));
+  assert.ok(hit, 'cache hit for predicted move');
+  assert.equal(hit.speculativeHit, true);
+  assert.ok(applyAction(humanMove, hit.action));
+
+  const decision = chooseAdaptiveAgentMove(humanMove, 'green', profile);
+  assert.ok(applyAction(humanMove, decision.action));
+
+  const tok = encodeCompactAction({ type: 'wall', wall: { r: 3, c: 4, orientation: 'h' } }, 7);
+  assert.equal(tok, '7:WH34');
+  assert.deepEqual(decodeCompactAction(tok), {
+    moveCount: 7,
+    action: { type: 'wall', wall: { r: 3, c: 4, orientation: 'h' } },
+  });
 });
