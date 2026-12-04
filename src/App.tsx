@@ -680,14 +680,14 @@ export function App() {
     mode === 'ai'
       ? `Vs ${selectedAgent.name}`
       : mode === 'arena'
-        ? `${arenaGreenAgent.name} vs ${arenaRedAgent.name}`
+        ? 'AI Arena'
         : mode === 'local'
           ? '2P Local'
           : activeRoom
             ? myOnlineColor
-              ? `Online · ${activeRoom.code}`
-              : `Watching · ${activeRoom.code}`
-            : 'Online Lobby';
+              ? `Room · ${activeRoom.code}`
+              : `Live · ${activeRoom.code}`
+            : 'Online';
 
   const redDisplayName =
     mode === 'ai'
