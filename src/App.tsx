@@ -125,6 +125,7 @@ export function App() {
   const [tgUser, setTgUser] = useState<TelegramUserProfile | null>(null);
   const [hubReturnUrl, setHubReturnUrl] = useState('https://jorji-game.vercel.app');
   const [hubKey, setHubKey] = useState<string | null>(null);
+  const [launchedFromHub, setLaunchedFromHub] = useState(false);
   const [myProfile, setMyProfile] = useState<BlocadeProfileRow | null>(null);
   const [leaderboard, setLeaderboard] = useState<BlocadeProfileRow[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
@@ -276,6 +277,7 @@ export function App() {
     setIsTelegram(boot.isTelegram);
     setHubReturnUrl(boot.hubReturnUrl);
     setHubKey(boot.hubKey);
+    setLaunchedFromHub(boot.launchedFromHub);
     if (boot.user) {
       setTgUser(boot.user);
       setNickname(boot.user.displayName);
@@ -742,8 +744,8 @@ export function App() {
   );
 
   useEffect(() => {
-    return bindTelegramBackButton(true, () => goToJorjiHub('arcade'));
-  }, [goToJorjiHub]);
+    return bindTelegramBackButton(launchedFromHub, () => goToJorjiHub('arcade'));
+  }, [launchedFromHub, goToJorjiHub]);
 
   return (
     <div className="game-viewport">
@@ -756,17 +758,19 @@ export function App() {
       {/* Top Pastel Header Bar */}
       <header className="slim-header">
         <div className="header-left">
-          <motion.button
-            whileHover={{ y: -1 }}
-            whileTap={{ scale: 0.95 }}
-            type="button"
-            className="hub-pill-btn"
-            onClick={() => goToJorjiHub('arcade')}
-            title="Kembali ke JorjiGame Hub"
-          >
-            <span aria-hidden="true">◀</span>
-            <span>Hub</span>
-          </motion.button>
+          {launchedFromHub && (
+            <motion.button
+              whileHover={{ y: -1 }}
+              whileTap={{ scale: 0.95 }}
+              type="button"
+              className="hub-pill-btn"
+              onClick={() => goToJorjiHub('arcade')}
+              title="Kembali ke JorjiGame Hub"
+            >
+              <span aria-hidden="true">◀</span>
+              <span>Hub</span>
+            </motion.button>
+          )}
           <motion.div
             whileHover={{ rotate: -4, scale: 1.04 }}
             transition={{ type: 'spring', stiffness: 400, damping: 22 }}

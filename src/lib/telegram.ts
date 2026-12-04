@@ -9,6 +9,7 @@ export interface TelegramBootInfo {
   isTelegram: boolean;
   user: TelegramUserProfile | null;
   hubKey: string | null;
+  launchedFromHub: boolean;
   startRoomCode: string | null;
   openLeaderboardOnBoot: boolean;
   startArenaOnBoot: boolean;
@@ -172,10 +173,31 @@ export function initTelegramMiniApp(): TelegramBootInfo {
     ''
   ).trim().toLowerCase();
 
+  const entryParam = params.get('entry');
+  let launchedFromHub = false;
+  if (entryParam === 'hub') {
+    launchedFromHub = true;
+    try {
+      sessionStorage.setItem('jorji_eco_entry_v1', 'hub');
+    } catch {}
+  } else if (entryParam === 'chat') {
+    launchedFromHub = false;
+    try {
+      sessionStorage.setItem('jorji_eco_entry_v1', 'chat');
+    } catch {}
+  } else if (hubParam && !params.get('tgWebAppStartParam') && !params.get('room')) {
+    launchedFromHub = true;
+  } else {
+    try {
+      launchedFromHub = sessionStorage.getItem('jorji_eco_entry_v1') === 'hub';
+    } catch {}
+  }
+
   return {
     isTelegram: Boolean(tg),
     user,
     hubKey,
+    launchedFromHub,
     startRoomCode,
     openLeaderboardOnBoot:
       params.get('tab') === 'leaderboard' || startParamRaw === 'leaderboard',
@@ -213,6 +235,7 @@ export function navigateToJorjiHub(params: {
   hubKey?: string | null;
 }): void {
   const target = new URL(params.hubUrl || 'https://jorji-game.vercel.app');
+  target.searchParams.set('from_game', '1');
   if (params.tab && params.tab !== 'arcade') target.searchParams.set('tab', params.tab);
   if (params.hubKey) target.searchParams.set('hub_key', params.hubKey);
   if (params.telegramId) target.searchParams.set('hub_tg_id', String(params.telegramId));
