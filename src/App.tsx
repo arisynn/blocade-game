@@ -124,6 +124,7 @@ export function App() {
   const [isTelegram, setIsTelegram] = useState(false);
   const [tgUser, setTgUser] = useState<TelegramUserProfile | null>(null);
   const [hubReturnUrl, setHubReturnUrl] = useState('https://jorji-game.vercel.app');
+  const [hubKey, setHubKey] = useState<string | null>(null);
   const [myProfile, setMyProfile] = useState<BlocadeProfileRow | null>(null);
   const [leaderboard, setLeaderboard] = useState<BlocadeProfileRow[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
@@ -274,6 +275,7 @@ export function App() {
     const boot = initTelegramMiniApp();
     setIsTelegram(boot.isTelegram);
     setHubReturnUrl(boot.hubReturnUrl);
+    setHubKey(boot.hubKey);
     if (boot.user) {
       setTgUser(boot.user);
       setNickname(boot.user.displayName);
@@ -285,6 +287,7 @@ export function App() {
       telegramId: boot.user?.telegramId ?? null,
       username: boot.user?.username ?? null,
       avatarUrl: boot.user?.avatarUrl ?? null,
+      hubKey: boot.hubKey,
     };
 
     if (isSupabaseConfigured) {
@@ -396,10 +399,11 @@ export function App() {
       opponent: mode === 'ai' ? selectedAgent.id : 'online',
       won: didWin,
       identity: {
-        displayName: tgUser?.displayName || nickname,
+        displayName: tgUser?.displayName || myProfile?.display_name || nickname,
         telegramId: tgUser?.telegramId ?? null,
         username: tgUser?.username ?? null,
         avatarUrl: tgUser?.avatarUrl ?? null,
+        hubKey,
       },
     }).then(({ xpDelta, profile }) => {
       if (xpDelta > 0) setLastXpReward(xpDelta);
@@ -414,7 +418,9 @@ export function App() {
     selectedAgent.id,
     history.length,
     tgUser,
+    myProfile?.display_name,
     nickname,
+    hubKey,
   ]);
 
   // Initialize anonymous Supabase Auth + waiting room list when entering online mode
@@ -720,18 +726,23 @@ export function App() {
     { id: 'wall-v', label: 'V-Wall', title: 'Place vertical wall', icon: <IconWallV /> },
   ];
 
-  const goToJorjiHub = useCallback(() => {
-    navigateToJorjiHub({
-      hubUrl: hubReturnUrl,
-      displayName: tgUser?.displayName || myProfile?.display_name || nickname,
-      telegramId: tgUser?.telegramId ?? myProfile?.telegram_id ?? null,
-      username: tgUser?.username ?? myProfile?.username ?? null,
-      avatarUrl: tgUser?.avatarUrl ?? myProfile?.avatar_url ?? null,
-    });
-  }, [hubReturnUrl, tgUser, myProfile, nickname]);
+  const goToJorjiHub = useCallback(
+    (tab: 'arcade' | 'leaderboard' | 'profile' = 'arcade') => {
+      navigateToJorjiHub({
+        hubUrl: hubReturnUrl,
+        tab,
+        displayName: tgUser?.displayName || myProfile?.display_name || nickname,
+        telegramId: tgUser?.telegramId ?? myProfile?.telegram_id ?? null,
+        username: tgUser?.username ?? myProfile?.username ?? null,
+        avatarUrl: tgUser?.avatarUrl ?? myProfile?.avatar_url ?? null,
+        hubKey,
+      });
+    },
+    [hubReturnUrl, tgUser, myProfile, nickname, hubKey],
+  );
 
   useEffect(() => {
-    return bindTelegramBackButton(true, goToJorjiHub);
+    return bindTelegramBackButton(true, () => goToJorjiHub('arcade'));
   }, [goToJorjiHub]);
 
   return (
@@ -750,7 +761,7 @@ export function App() {
             whileTap={{ scale: 0.95 }}
             type="button"
             className="hub-pill-btn"
-            onClick={goToJorjiHub}
+            onClick={() => goToJorjiHub('arcade')}
             title="Kembali ke JorjiGame Hub"
           >
             <span aria-hidden="true">◀</span>
@@ -1039,8 +1050,8 @@ export function App() {
         isSupabaseConfigured={isSupabaseConfigured}
         isTelegram={isTelegram}
         telegramUsername={tgUser?.username}
-        nickname={nickname}
-        onNicknameChange={setNickname}
+        nickname={tgUser?.displayName || myProfile?.display_name || nickname}
+        onOpenHubProfile={() => goToJorjiHub('profile')}
         roomCodeInput={roomCodeInput}
         onRoomCodeChange={setRoomCodeInput}
         activeRoom={activeRoom}
@@ -1065,6 +1076,7 @@ export function App() {
         entries={leaderboard}
         loading={leaderboardLoading}
         onRefresh={() => void loadLeaderboard()}
+        onOpenHubLeaderboard={() => goToJorjiHub('leaderboard')}
       />
     </div>
   );

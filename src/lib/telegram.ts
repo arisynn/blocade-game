@@ -1,5 +1,5 @@
 export interface TelegramUserProfile {
-  telegramId: number;
+  telegramId: number | null;
   displayName: string;
   username: string | null;
   avatarUrl: string | null;
@@ -8,6 +8,7 @@ export interface TelegramUserProfile {
 export interface TelegramBootInfo {
   isTelegram: boolean;
   user: TelegramUserProfile | null;
+  hubKey: string | null;
   startRoomCode: string | null;
   openLeaderboardOnBoot: boolean;
   startArenaOnBoot: boolean;
@@ -128,6 +129,17 @@ export function initTelegramMiniApp(): TelegramBootInfo {
     } catch {}
   }
 
+  let hubKey = params.get('hub_key')?.trim() || null;
+  if (hubKey) {
+    try {
+      sessionStorage.setItem('jorji_eco_hub_key_v1', hubKey);
+    } catch {}
+  } else {
+    try {
+      hubKey = sessionStorage.getItem('jorji_eco_hub_key_v1');
+    } catch {}
+  }
+
   if (user) {
     try {
       sessionStorage.setItem('jorji_eco_user_v1', JSON.stringify(user));
@@ -136,10 +148,10 @@ export function initTelegramMiniApp(): TelegramBootInfo {
     const hubTgIdRaw = params.get('hub_tg_id');
     const hubName = params.get('hub_name')?.trim();
     const parsedTgId = hubTgIdRaw && /^\d+$/.test(hubTgIdRaw) ? Number(hubTgIdRaw) : null;
-    if (parsedTgId) {
+    if (parsedTgId || hubName || hubKey) {
       user = {
         telegramId: parsedTgId,
-        displayName: (hubName || params.get('hub_user') || `TG-${parsedTgId}`).slice(0, 24),
+        displayName: (hubName || params.get('hub_user') || (parsedTgId ? `TG-${parsedTgId}` : 'Player')).slice(0, 24),
         username: params.get('hub_user') || null,
         avatarUrl: params.get('hub_avatar') || null,
       };
@@ -163,6 +175,7 @@ export function initTelegramMiniApp(): TelegramBootInfo {
   return {
     isTelegram: Boolean(tg),
     user,
+    hubKey,
     startRoomCode,
     openLeaderboardOnBoot:
       params.get('tab') === 'leaderboard' || startParamRaw === 'leaderboard',
@@ -192,12 +205,16 @@ export function bindTelegramBackButton(visible: boolean, onBack: () => void): ()
 
 export function navigateToJorjiHub(params: {
   hubUrl?: string;
+  tab?: 'arcade' | 'leaderboard' | 'profile';
   displayName?: string | null;
   telegramId?: number | null;
   username?: string | null;
   avatarUrl?: string | null;
+  hubKey?: string | null;
 }): void {
   const target = new URL(params.hubUrl || 'https://jorji-game.vercel.app');
+  if (params.tab && params.tab !== 'arcade') target.searchParams.set('tab', params.tab);
+  if (params.hubKey) target.searchParams.set('hub_key', params.hubKey);
   if (params.telegramId) target.searchParams.set('hub_tg_id', String(params.telegramId));
   if (params.displayName) target.searchParams.set('hub_name', params.displayName);
   if (params.username) target.searchParams.set('hub_user', params.username);

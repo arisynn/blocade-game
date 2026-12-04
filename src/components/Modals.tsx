@@ -99,7 +99,7 @@ interface ModeLobbyModalProps {
   isTelegram: boolean;
   telegramUsername?: string | null;
   nickname: string;
-  onNicknameChange: (name: string) => void;
+  onOpenHubProfile: () => void;
   roomCodeInput: string;
   onRoomCodeChange: (code: string) => void;
   activeRoom: BlocadeRoomRow | null;
@@ -133,7 +133,7 @@ export function ModeLobbyModal({
   isTelegram,
   telegramUsername,
   nickname,
-  onNicknameChange,
+  onOpenHubProfile,
   roomCodeInput,
   onRoomCodeChange,
   activeRoom,
@@ -344,24 +344,20 @@ export function ModeLobbyModal({
             <p className="muted">Online service is not configured in this environment.</p>
           ) : !activeRoom ? (
             <div className="online-setup">
-              {isTelegram && (
-                <div className="tg-connected-pill">
+              <div className="tg-connected-pill" style={{ justifyContent: 'space-between' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                   <IconTelegram size={15} />
+                  <strong>{nickname}</strong>
                   <span>
-                    Telegram Account Synced{telegramUsername ? ` · @${telegramUsername}` : ''}
+                    {isTelegram && telegramUsername
+                      ? `· @${telegramUsername}`
+                      : '· JorjiGame Hub'}
                   </span>
-                </div>
-              )}
-              <label className="field-label">
-                {isTelegram ? 'Display Name (from Telegram)' : 'Your Nickname'}
-                <input
-                  className="text-input"
-                  value={nickname}
-                  maxLength={24}
-                  onChange={(e) => onNicknameChange(e.target.value)}
-                  placeholder="Player name"
-                />
-              </label>
+                </span>
+                <button type="button" className="link-btn" onClick={onOpenHubProfile}>
+                  Profil Hub ↗
+                </button>
+              </div>
 
               <motion.button
                 whileTap={{ scale: 0.97 }}
@@ -530,6 +526,7 @@ interface LeaderboardModalProps {
   entries: BlocadeProfileRow[];
   loading: boolean;
   onRefresh: () => void;
+  onOpenHubLeaderboard: () => void;
 }
 
 export function LeaderboardModal({
@@ -539,6 +536,7 @@ export function LeaderboardModal({
   entries,
   loading,
   onRefresh,
+  onOpenHubLeaderboard,
 }: LeaderboardModalProps) {
   const myLevel = levelFromXp(myProfile?.xp ?? 0);
   const myRankIdx = myProfile ? entries.findIndex((e) => e.id === myProfile.id) : -1;
@@ -594,9 +592,14 @@ export function LeaderboardModal({
 
       <div className="lobby-header">
         <span className="section-label">Top Strategists</span>
-        <button type="button" className="link-btn" onClick={onRefresh} disabled={loading}>
-          {loading ? 'Loading...' : 'Refresh'}
-        </button>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <button type="button" className="link-btn" onClick={onOpenHubLeaderboard}>
+            Global Hub ↗
+          </button>
+          <button type="button" className="link-btn" onClick={onRefresh} disabled={loading}>
+            {loading ? 'Loading...' : 'Refresh'}
+          </button>
+        </div>
       </div>
 
       <div className="leaderboard-list">

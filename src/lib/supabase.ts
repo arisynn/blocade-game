@@ -373,6 +373,7 @@ export interface PlayerIdentityInput {
   telegramId?: number | null;
   username?: string | null;
   avatarUrl?: string | null;
+  hubKey?: string | null;
 }
 
 export function levelFromXp(xp: number): {
@@ -416,6 +417,7 @@ export async function syncPlayerProfile(
     p_telegram_id: identity.telegramId ?? null,
     p_username: identity.username ?? null,
     p_avatar_url: identity.avatarUrl ?? null,
+    p_hub_key: identity.hubKey ?? null,
   });
   if (error || !data) return null;
   return data as BlocadeProfileRow;
@@ -437,6 +439,7 @@ export async function recordMatchXp(params: {
     p_telegram_id: params.identity.telegramId ?? null,
     p_username: params.identity.username ?? null,
     p_avatar_url: params.identity.avatarUrl ?? null,
+    p_hub_key: params.identity.hubKey ?? null,
   });
 
   if (error || !data) {
