@@ -106,6 +106,21 @@ export function initTelegramMiniApp(): TelegramBootInfo {
     }
   }
 
+  // Support forwarded Telegram identity when launched inside JorjiGame Hub iframe
+  if (!user) {
+    const hubTgIdRaw = params.get('hub_tg_id');
+    const hubName = params.get('hub_name')?.trim();
+    const parsedTgId = hubTgIdRaw && /^\d+$/.test(hubTgIdRaw) ? Number(hubTgIdRaw) : null;
+    if (parsedTgId) {
+      user = {
+        telegramId: parsedTgId,
+        displayName: (hubName || params.get('hub_user') || `TG-${parsedTgId}`).slice(0, 24),
+        username: params.get('hub_user') || null,
+        avatarUrl: params.get('hub_avatar') || null,
+      };
+    }
+  }
+
   const startParamRaw = (
     tg?.initDataUnsafe?.start_param ||
     params.get('tgWebAppStartParam') ||
@@ -113,7 +128,7 @@ export function initTelegramMiniApp(): TelegramBootInfo {
   ).trim().toLowerCase();
 
   return {
-    isTelegram: Boolean(tg),
+    isTelegram: Boolean(tg) || params.get('hub') === '1',
     user,
     startRoomCode,
     openLeaderboardOnBoot:
