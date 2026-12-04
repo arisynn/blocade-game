@@ -1853,6 +1853,21 @@ body,
   flex-shrink: 0;
 }
 
+.tg-avatar-fighter {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 2px solid var(--green-ring);
+  background: var(--green-soft);
+}
+
+.tg-avatar-fighter.red {
+  border-color: var(--red-ring);
+  background: var(--red-soft);
+}
+
 @media (max-width: 520px) {
   .slim-header {
     gap: 5px;

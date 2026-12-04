@@ -95,6 +95,39 @@ function resolveAvatarVariant(id: string): 'tactician' | 'grandmaster' | 'casual
   return 'tactician';
 }
 
+/**
+ * Renders the Telegram/Hub profile photo when available, falling back to BotAvatar on error.
+ */
+function FighterBadgeAvatar({
+  avatarUrl,
+  alt,
+  variant,
+  color,
+}: {
+  avatarUrl: string | null;
+  alt: string;
+  variant: 'tactician' | 'grandmaster' | 'casual' | 'human' | 'rival';
+  color: Player;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [avatarUrl]);
+
+  if (avatarUrl && !failed) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={alt}
+        className={`tg-avatar-fighter ${color}`}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return <BotAvatar variant={variant} color={color} size={32} />;
+}
+
 export function App() {
   const [mode, setMode] = useState<GameMode>('ai');
   const [selectedAgentId, setSelectedAgentId] = useState('tactician');
@@ -702,12 +735,19 @@ export function App() {
 
   const greenDisplayName =
     mode === 'ai'
-      ? 'You'
+      ? tgUser?.displayName || myProfile?.display_name || 'You'
       : mode === 'arena'
         ? arenaGreenAgent.name
         : mode === 'online'
           ? activeRoom?.host_name || 'Mint'
-          : 'Mint Player';
+          : tgUser?.displayName || myProfile?.display_name || 'Mint Player';
+
+  const myAvatarUrl = tgUser?.avatarUrl || myProfile?.avatar_url || null;
+  const redAvatarUrl = mode === 'online' && myOnlineColor === 'red' ? myAvatarUrl : null;
+  const greenAvatarUrl =
+    mode === 'ai' || mode === 'local' || (mode === 'online' && myOnlineColor === 'green')
+      ? myAvatarUrl
+      : null;
 
   const redAvatarVariant =
     mode === 'ai'
@@ -857,7 +897,12 @@ export function App() {
           className={`fighter-strip ${gameState.turn === 'red' && !gameState.winner ? 'strip-active-red' : ''}`}
         >
           <div className="fighter-meta">
-            <BotAvatar variant={redAvatarVariant} color="red" size={32} />
+            <FighterBadgeAvatar
+              avatarUrl={redAvatarUrl}
+              alt={redDisplayName}
+              variant={redAvatarVariant}
+              color="red"
+            />
             <div className="fighter-text-col">
               <div className="fighter-name-row">
                 <span className="fighter-name">{redDisplayName}</span>
@@ -899,7 +944,12 @@ export function App() {
           className={`fighter-strip ${gameState.turn === 'green' && !gameState.winner ? 'strip-active-green' : ''}`}
         >
           <div className="fighter-meta">
-            <BotAvatar variant={greenAvatarVariant} color="green" size={32} />
+            <FighterBadgeAvatar
+              avatarUrl={greenAvatarUrl}
+              alt={greenDisplayName}
+              variant={greenAvatarVariant}
+              color="green"
+            />
             <div className="fighter-text-col">
               <div className="fighter-name-row">
                 <span className="fighter-name">{greenDisplayName}</span>
