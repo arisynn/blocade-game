@@ -11,6 +11,7 @@ export interface TelegramBootInfo {
   startRoomCode: string | null;
   openLeaderboardOnBoot: boolean;
   startArenaOnBoot: boolean;
+  hubReturnUrl: string;
 }
 
 interface TelegramWebAppInstance {
@@ -31,6 +32,12 @@ interface TelegramWebAppInstance {
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
   openTelegramLink?: (url: string) => void;
+  BackButton?: {
+    show?: () => void;
+    hide?: () => void;
+    onClick?: (cb: () => void) => void;
+    offClick?: (cb: () => void) => void;
+  };
   HapticFeedback?: {
     impactOccurred?: (style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft') => void;
     notificationOccurred?: (type: 'error' | 'success' | 'warning') => void;
@@ -106,8 +113,26 @@ export function initTelegramMiniApp(): TelegramBootInfo {
     }
   }
 
-  // Support forwarded Telegram identity when launched inside JorjiGame Hub iframe
-  if (!user) {
+  // Support forwarded JorjiGame ecosystem identity or restore from sessionStorage
+  const hubParam = params.get('hub');
+  let hubReturnUrl = 'https://jorji-game.vercel.app';
+  if (hubParam && /^https?:\/\//i.test(hubParam)) {
+    hubReturnUrl = hubParam.replace(/\/$/, '');
+    try {
+      sessionStorage.setItem('jorji_eco_hub_url_v1', hubReturnUrl);
+    } catch {}
+  } else {
+    try {
+      const savedHub = sessionStorage.getItem('jorji_eco_hub_url_v1');
+      if (savedHub && /^https?:\/\//i.test(savedHub)) hubReturnUrl = savedHub;
+    } catch {}
+  }
+
+  if (user) {
+    try {
+      sessionStorage.setItem('jorji_eco_user_v1', JSON.stringify(user));
+    } catch {}
+  } else {
     const hubTgIdRaw = params.get('hub_tg_id');
     const hubName = params.get('hub_name')?.trim();
     const parsedTgId = hubTgIdRaw && /^\d+$/.test(hubTgIdRaw) ? Number(hubTgIdRaw) : null;
@@ -118,6 +143,14 @@ export function initTelegramMiniApp(): TelegramBootInfo {
         username: params.get('hub_user') || null,
         avatarUrl: params.get('hub_avatar') || null,
       };
+      try {
+        sessionStorage.setItem('jorji_eco_user_v1', JSON.stringify(user));
+      } catch {}
+    } else {
+      try {
+        const cached = sessionStorage.getItem('jorji_eco_user_v1');
+        if (cached) user = JSON.parse(cached) as TelegramUserProfile;
+      } catch {}
     }
   }
 
@@ -128,13 +161,48 @@ export function initTelegramMiniApp(): TelegramBootInfo {
   ).trim().toLowerCase();
 
   return {
-    isTelegram: Boolean(tg) || params.get('hub') === '1',
+    isTelegram: Boolean(tg),
     user,
     startRoomCode,
     openLeaderboardOnBoot:
       params.get('tab') === 'leaderboard' || startParamRaw === 'leaderboard',
     startArenaOnBoot: params.get('mode') === 'arena' || startParamRaw === 'arena',
+    hubReturnUrl,
   };
+}
+
+export function bindTelegramBackButton(visible: boolean, onBack: () => void): () => void {
+  const bb = getWebApp()?.BackButton;
+  if (!bb) return () => {};
+  try {
+    if (visible) {
+      bb.show?.();
+      bb.onClick?.(onBack);
+    } else {
+      bb.hide?.();
+    }
+  } catch {}
+  return () => {
+    try {
+      bb.offClick?.(onBack);
+      bb.hide?.();
+    } catch {}
+  };
+}
+
+export function navigateToJorjiHub(params: {
+  hubUrl?: string;
+  displayName?: string | null;
+  telegramId?: number | null;
+  username?: string | null;
+  avatarUrl?: string | null;
+}): void {
+  const target = new URL(params.hubUrl || 'https://jorji-game.vercel.app');
+  if (params.telegramId) target.searchParams.set('hub_tg_id', String(params.telegramId));
+  if (params.displayName) target.searchParams.set('hub_name', params.displayName);
+  if (params.username) target.searchParams.set('hub_user', params.username);
+  if (params.avatarUrl) target.searchParams.set('hub_avatar', params.avatarUrl);
+  window.location.assign(target.toString());
 }
 
 export function telegramHaptic(kind: 'light' | 'medium' | 'success' | 'error' | 'select'): void {

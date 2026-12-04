@@ -1833,3 +1833,21 @@ body,
     display: none;
   }
 }
+
+.hub-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(110, 105, 127, 0.16);
+  background: #fffdf9;
+  color: #2d2a3a;
+  font-family: 'Fredoka', 'Plus Jakarta Sans', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(74, 60, 48, 0.08);
+  flex-shrink: 0;
+}

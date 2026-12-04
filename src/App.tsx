@@ -56,7 +56,9 @@ import {
   type BlocadeRoomRow,
 } from './lib/supabase.js';
 import {
+  bindTelegramBackButton,
   initTelegramMiniApp,
+  navigateToJorjiHub,
   shareDirectInvite,
   telegramHaptic,
   type TelegramUserProfile,
@@ -121,6 +123,7 @@ export function App() {
   // Telegram Mini App + XP Profile + Leaderboard
   const [isTelegram, setIsTelegram] = useState(false);
   const [tgUser, setTgUser] = useState<TelegramUserProfile | null>(null);
+  const [hubReturnUrl, setHubReturnUrl] = useState('https://jorji-game.vercel.app');
   const [myProfile, setMyProfile] = useState<BlocadeProfileRow | null>(null);
   const [leaderboard, setLeaderboard] = useState<BlocadeProfileRow[]>([]);
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
@@ -270,6 +273,7 @@ export function App() {
   useEffect(() => {
     const boot = initTelegramMiniApp();
     setIsTelegram(boot.isTelegram);
+    setHubReturnUrl(boot.hubReturnUrl);
     if (boot.user) {
       setTgUser(boot.user);
       setNickname(boot.user.displayName);
@@ -716,6 +720,20 @@ export function App() {
     { id: 'wall-v', label: 'V-Wall', title: 'Place vertical wall', icon: <IconWallV /> },
   ];
 
+  const goToJorjiHub = useCallback(() => {
+    navigateToJorjiHub({
+      hubUrl: hubReturnUrl,
+      displayName: tgUser?.displayName || myProfile?.display_name || nickname,
+      telegramId: tgUser?.telegramId ?? myProfile?.telegram_id ?? null,
+      username: tgUser?.username ?? myProfile?.username ?? null,
+      avatarUrl: tgUser?.avatarUrl ?? myProfile?.avatar_url ?? null,
+    });
+  }, [hubReturnUrl, tgUser, myProfile, nickname]);
+
+  useEffect(() => {
+    return bindTelegramBackButton(true, goToJorjiHub);
+  }, [goToJorjiHub]);
+
   return (
     <div className="game-viewport">
       <div className="ambient-backdrop" aria-hidden="true">
@@ -727,12 +745,23 @@ export function App() {
       {/* Top Pastel Header Bar */}
       <header className="slim-header">
         <div className="header-left">
+          <motion.button
+            whileHover={{ y: -1 }}
+            whileTap={{ scale: 0.95 }}
+            type="button"
+            className="hub-pill-btn"
+            onClick={goToJorjiHub}
+            title="Kembali ke JorjiGame Hub"
+          >
+            <span aria-hidden="true">◀</span>
+            <span>Hub</span>
+          </motion.button>
           <motion.div
             whileHover={{ rotate: -4, scale: 1.04 }}
             transition={{ type: 'spring', stiffness: 400, damping: 22 }}
             className="brand-mark"
           >
-            <BlocadeEmblem size={36} />
+            <BlocadeEmblem size={32} />
           </motion.div>
           <motion.button
             whileHover={{ y: -1 }}
